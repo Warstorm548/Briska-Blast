@@ -19,8 +19,8 @@ env:
 jobs:
   build:
     name: Build & Validate
-    # Pinned: the .NET 8 SDK comes from apt, and ubuntu-latest is now 26.04, which
-    # does not package it. Move this together with the project's .NET version.
+    # Pinned: the .NET SDK comes from this image's apt packages, so a new
+    # ubuntu-latest could change or drop it. Check that before moving the pin.
     runs-on: ubuntu-24.04
     env:
       # CI builds every PR/branch; no tag context. Pin to dev so the
@@ -31,10 +31,10 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Install .NET 8 SDK
+      - name: Install .NET 10 SDK
         run: |
           sudo apt-get update
-          sudo apt-get install -y dotnet-sdk-8.0
+          sudo apt-get install -y dotnet-sdk-10.0
           dotnet --list-sdks
 
       - name: Cache Godot editor
@@ -60,16 +60,16 @@ jobs:
           godot --version
 
       # Godot's .NET export plugin (and headless work over .cs files)
-      # hard-requires `BriskaBlast.sln` next to the project root. The editor
+      # hard-requires `BriskaBlast.slnx` (or `.sln`, never both) next to the project root. The editor
       # auto-creates it on desktop; nothing does in headless CI. Mirrors the
       # generation step in release-client.yml. Not committed — keeps git
       # clean and matches what the editor produces locally.
       # This workflow is workflow_dispatch-only today; the step is here so
       # re-enabling it on client/** PRs won't hit "no solution file found".
-      - name: Generate solution file (Godot export plugin requires .sln)
+      - name: Generate solution file (Godot export plugin requires .slnx)
         run: |
-          dotnet new sln --name BriskaBlast
-          dotnet sln BriskaBlast.sln add BriskaBlast.csproj
+          dotnet new sln --format slnx --name BriskaBlast
+          dotnet sln BriskaBlast.slnx add BriskaBlast.csproj
         working-directory: client
 
       - name: dotnet build

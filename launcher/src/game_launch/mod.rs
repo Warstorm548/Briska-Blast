@@ -26,8 +26,10 @@
 use crate::channel::Channel;
 use crate::updater::branches::installed_manifest;
 use serde::Serialize;
-use std::path::PathBuf;
-use std::process::Stdio;
+use std::collections::HashSet;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::process::{ExitStatus, Stdio};
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
@@ -123,6 +125,7 @@ pub async fn spawn_and_wait(
     // Run the game from its install dir so relative resource paths resolve.
     cmd.current_dir(&install_dir);
 
+    let earlier_logs = crate::paths::logs_dir(channel).and_then(|dir| game_logs(&dir, channel));
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("spawn {}: {e}", exe_path.display()))?;
@@ -136,10 +139,97 @@ pub async fn spawn_and_wait(
         .await
         .map_err(|e| format!("wait on game process: {e}"))?;
     tracing::info!(?channel, ?status, "game process exited");
+    if let Some(reason) = abnormal_exit(status) {
+        report_abnormal_exit(channel, earlier_logs, &reason);
+    }
 
     // Cleanup happens via the HandoffCleanup Drop impl when this function
     // returns (success or error). No explicit remove_file call needed.
     Ok(status.code())
+}
+
+/// Why the game's exit was abnormal, or `None` for a clean exit.
+fn abnormal_exit(status: ExitStatus) -> Option<String> {
+    #[cfg(unix)]
+    let signal = std::os::unix::process::ExitStatusExt::signal(&status);
+    #[cfg(not(unix))]
+    let signal = None;
+    describe_abnormal_exit(status.code(), signal)
+}
+
+fn describe_abnormal_exit(code: Option<i32>, signal: Option<i32>) -> Option<String> {
+    match (code, signal) {
+        (Some(0), _) => None,
+        // Windows reports a crash as an NTSTATUS, which only reads as itself in
+        // hex (0xC0000005 is an access violation).
+        (Some(code), _) if code < 0 => Some(format!("exit code 0x{code:08X}")),
+        (Some(code), _) => Some(format!("exit code {code}")),
+        (None, Some(6)) => Some("signal 6 (SIGABRT)".to_owned()),
+        (None, Some(11)) => Some("signal 11 (SIGSEGV)".to_owned()),
+        (None, Some(signal)) => Some(format!("signal {signal}")),
+        (None, None) => Some("unknown exit status".to_owned()),
+    }
+}
+
+/// Note a crash in the game's own log file, so the log a player sends us shows
+/// it. The game can't do this itself: native teardown runs after its C# code,
+/// and its log, are gone. Best-effort — a failure here is only a launcher warning.
+fn report_abnormal_exit(
+    channel: Channel,
+    earlier_logs: std::io::Result<HashSet<PathBuf>>,
+    reason: &str,
+) {
+    let result = earlier_logs.and_then(|earlier| {
+        append_exit_line(&crate::paths::logs_dir(channel)?, channel, &earlier, reason)
+    });
+    match result {
+        Ok(Some(log)) => {
+            tracing::warn!(?channel, reason, log = %log.display(), "game ended abnormally")
+        }
+        Ok(None) => tracing::warn!(?channel, reason, "game ended abnormally before opening a log"),
+        Err(e) => {
+            tracing::warn!(?channel, reason, error = %e, "game ended abnormally; could not note it in the game log")
+        }
+    }
+}
+
+/// The game's log files for `channel` in `dir`.
+fn game_logs(dir: &Path, channel: Channel) -> std::io::Result<HashSet<PathBuf>> {
+    let prefix = format!("briskablast_{}_", channel.dir_name());
+    let mut logs = HashSet::new();
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with(&prefix) && name.ends_with(".log") {
+            logs.insert(entry.path());
+        }
+    }
+    Ok(logs)
+}
+
+/// Append the crash line to the log this run created: the one not in `earlier`,
+/// the logs that existed before the spawn. Compared by name rather than by time,
+/// so a clock change can't pick another run's log. Returns the log used.
+/// The line format mirrors `client/src/core/Log.cs`.
+fn append_exit_line(
+    dir: &Path,
+    channel: Channel,
+    earlier: &HashSet<PathBuf>,
+    reason: &str,
+) -> std::io::Result<Option<PathBuf>> {
+    // Names end in a timestamp, so `max` is the latest if there is ever more than one.
+    let logs = game_logs(dir, channel)?;
+    let Some(path) = logs.difference(earlier).max().cloned() else {
+        return Ok(None);
+    };
+    let mut log = std::fs::OpenOptions::new().append(true).open(&path)?;
+    writeln!(
+        log,
+        "[{}] [ERROR] [launcher.exit] game process ended abnormally: {reason}",
+        chrono::Local::now().format("%H:%M:%S%.3f")
+    )?;
+    Ok(Some(path))
 }
 
 /// RAII guard that removes a handoff temp file when dropped. Uses the
@@ -253,4 +343,56 @@ mod tests {
         let _ = tokio::fs::remove_file(&b).await;
     }
 
+    #[test]
+    fn only_abnormal_exits_are_described() {
+        assert_eq!(describe_abnormal_exit(Some(0), None), None);
+        assert_eq!(
+            describe_abnormal_exit(Some(0xC000_0005_u32 as i32), None).unwrap(),
+            "exit code 0xC0000005"
+        );
+        assert_eq!(describe_abnormal_exit(Some(1), None).unwrap(), "exit code 1");
+        assert_eq!(
+            describe_abnormal_exit(None, Some(11)).unwrap(),
+            "signal 11 (SIGSEGV)"
+        );
+    }
+
+    #[test]
+    fn crash_line_goes_to_this_runs_log_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = dir.path().join("briskablast_dev_2026-01-01_00-00-00.log");
+        let current = dir.path().join("briskablast_dev_2026-01-02_00-00-00.log");
+        let other_channel = dir.path().join("briskablast_ea_2026-01-02_00-00-00.log");
+        std::fs::write(&old, "existing\n").unwrap();
+        let earlier = game_logs(dir.path(), Channel::Dev).unwrap();
+        std::fs::write(&current, "existing\n").unwrap();
+        std::fs::write(&other_channel, "existing\n").unwrap();
+
+        let used = append_exit_line(dir.path(), Channel::Dev, &earlier, "exit code 1").unwrap();
+
+        assert_eq!(used, Some(current.clone()));
+        let text = std::fs::read_to_string(&current).unwrap();
+        let lines: Vec<_> = text.lines().collect();
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0], "existing");
+        assert!(lines[1].ends_with(
+            "] [ERROR] [launcher.exit] game process ended abnormally: exit code 1"
+        ));
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), "existing\n");
+        assert_eq!(std::fs::read_to_string(&other_channel).unwrap(), "existing\n");
+    }
+
+    #[test]
+    fn crash_without_a_log_from_this_run_is_harmless() {
+        let dir = tempfile::tempdir().unwrap();
+        // An earlier run's log dated in the future, as after the clock moved back.
+        let old = dir.path().join("briskablast_dev_2099-01-01_00-00-00.log");
+        std::fs::write(&old, "existing\n").unwrap();
+        let earlier = game_logs(dir.path(), Channel::Dev).unwrap();
+
+        let used = append_exit_line(dir.path(), Channel::Dev, &earlier, "exit code 1").unwrap();
+
+        assert_eq!(used, None);
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), "existing\n");
+    }
 }

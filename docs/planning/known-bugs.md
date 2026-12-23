@@ -34,6 +34,61 @@ resurfaces unintentionally later.
 
 ---
 
+## Rejoining within ~14s of a crash fails ("Could not connect to all players")
+
+- **Status:** open. **Pre-existing**, not caused by the webrtc-native 1.2.1 update:
+  reproduced on both game 0.36.0 (plugin 1.1.0) and 0.36.1 (plugin 1.2.1).
+- **Affects:** a match where one player's game dies without closing its connection
+  (crash, kill; probably also power or network loss) and that player rejoins
+  quickly. Found 2026-12-23 with two scripted Linux clients on the dev server;
+  not yet seen in a match between real players.
+- **Symptom:** the returning player sits on the connecting screen for 30s, then
+  lands on the main menu with "Could not connect to all players (timed out)." The
+  other player's match freezes for about 25s and then resumes without them.
+- **Cause:** the surviving client only learns that the WebRTC link is dead when it
+  times out, about 14s after the drop. The server's `PeerJoined` for a quick rejoin
+  arrives before that, while the peer is still in `_peerToEdge`, so
+  `NetGameController.OnPeerRejoined` (`client/src/game/net/NetGameController.cs`)
+  returns early as "link never lost" and never calls `ResyncPeer`. The rejoiner
+  waits for a negotiation that never starts. When the old link does time out, the
+  edge becomes a wall and nothing retries.
+- **Fix direction:** the early return exists for a process-alive WebSocket blip,
+  where the mesh link really did survive, so it cannot simply be removed. The two
+  cases need telling apart: the server already knows (`identify` carries `rejoin`)
+  and pauses the match for a real rejoin, so that signal could force the resync.
+- **Workaround:** wait about 20s before rejoining. A rejoin roughly 20s after the
+  kill reconnected in the same test setup.
+
+---
+
+## A crashed player can take the master ball with them, leaving no ball in play
+
+- **Status:** open, already known; recorded 2026-12-23 after it was reproduced on
+  game 0.36.1 with two scripted Linux clients on the dev server.
+- **Affects:** any match where a player's game dies without closing its connection
+  while the master ball is on their screen, or is sent to them shortly afterwards.
+  The ball code is unchanged since 0.36.0, so earlier builds should behave the same.
+- **Symptom:** no ball on any screen, including after the player rejoins. Nobody can
+  score, so the match cannot reach its win condition. In the test it stayed that way
+  for over two minutes, until the match was stopped.
+- **Cause:** there is no watchdog for the master (primary) ball. A new one is only
+  spawned at match start and when the current one crosses a goal
+  (`GameScene.OnScore` -> `SpawnServeBall`, `client/src/game/GameScene.Ball.cs`), so
+  a master that disappears any other way is never replaced. It can disappear because
+  the surviving client needs about 14s to notice a dead WebRTC link; until then the
+  channel still reads as open and `NetGameController` hands balls into it. In the
+  test the master was sent 2s after the other game was killed.
+- **Fix direction:** the ball-loss watchdog already designed in
+  [`roadmap.md`](roadmap.md) and
+  [`multiplayer-client-stages.md`](multiplayer-client-stages.md): the ball holder
+  broadcasts a heartbeat, and the lowest-id connected player serves after a gap.
+  Noticing a dead peer sooner (see "Rejoining within ~14s of a crash fails" above)
+  would narrow the window but not close it: a ball already on the crashed player's
+  screen is still lost.
+- **Workaround:** none in-match; leave and host a new session.
+
+---
+
 ## ✅ Chat input stops accepting typing after every send (lobby and match)
 
 - **Status:** ✅ **resolved in game 0.34.1**. Previously marked resolved in 0.33.0

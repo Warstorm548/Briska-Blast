@@ -1,4 +1,4 @@
-# Release — Game (Godot 4.6.3 + C# / .NET 8)
+# Release — Game (Godot 4.6.3 + C# / .NET 10)
 #
 # Triggers:
 #   - workflow_dispatch     : build artifacts only (no GitHub Release publish)
@@ -35,8 +35,8 @@ env:
 jobs:
   build:
     name: Export Linux + Windows
-    # Pinned: the .NET 8 SDK comes from apt, and ubuntu-latest is now 26.04, which
-    # does not package it. Move this together with the project's .NET version.
+    # Pinned: the .NET SDK comes from this image's apt packages, so a new
+    # ubuntu-latest could change or drop it. Check that before moving the pin.
     runs-on: ubuntu-24.04
     outputs:
       channel: ${{ steps.channel.outputs.channel }}
@@ -79,10 +79,10 @@ jobs:
           echo "RELEASE_CHANNEL=$CHANNEL" >> "$GITHUB_ENV"
           echo "Building Briska Blast game on channel: $CHANNEL (prerelease=$PRERELEASE)"
 
-      - name: Install .NET 8 SDK
+      - name: Install .NET 10 SDK
         run: |
           sudo apt-get update
-          sudo apt-get install -y dotnet-sdk-8.0 unzip
+          sudo apt-get install -y dotnet-sdk-10.0 unzip
           dotnet --list-sdks
 
       - name: Cache Godot editor
@@ -145,7 +145,7 @@ jobs:
             *) echo "::error::unknown RELEASE_CHANNEL '$RELEASE_CHANNEL'"; exit 1 ;;
           esac
           sed -i "s|^project/assembly_name=.*|project/assembly_name=\"$NAME\"|" client/project.godot
-          # Godot derives BOTH <assembly_name>.sln and <assembly_name>.csproj
+          # Godot derives BOTH <assembly_name>.slnx and <assembly_name>.csproj
           # from assembly_name (it runs `dotnet publish <name>.csproj`). Rename
           # the project file to match so the publish finds it; the filename also
           # becomes the default AssemblyName, so the output DLL and the
@@ -158,8 +158,8 @@ jobs:
           echo "assembly_name now:"; grep '^project/assembly_name' client/project.godot
           echo "project file:"; ls client/*.csproj
 
-      # Godot's GodotTools.Export.ExportPlugin hard-requires `<assembly>.sln`
-      # next to the project root. On a desktop, the editor auto-creates it
+      # Godot's GodotTools.Export.ExportPlugin hard-requires `<assembly>.slnx`
+      # (or `.sln`, but not both) next to the project root. On a desktop, the editor creates it
       # the first time the project opens; in headless CI nothing ever does.
       # Without it, ExportPlugin._ExportFile bails on every .cs file with:
       #   "Export .NET Project: This project contains C# files but no
@@ -170,29 +170,29 @@ jobs:
       # all missed this because the per-file ERROR is buried mid-savepack
       # and `--export-release` doesn't propagate non-zero.
       #
-      # `dotnet new sln` + `dotnet sln add` produces the same minimal .sln
+      # `dotnet new sln` + `dotnet sln add` produces the same minimal .slnx
       # the editor would generate — just a list of which .csproj files
       # belong to the solution. Not committed: keeps git clean and matches
       # what the editor does locally.
-      - name: Generate solution file (Godot export plugin requires .sln)
+      - name: Generate solution file (Godot export plugin requires .slnx)
         run: |
-          # Godot looks for <assembly_name>.sln (get_csharp_project_name() →
+          # Godot looks for <assembly_name>.slnx (get_csharp_project_name() →
           # dotnet/project/assembly_name; see modules/mono/.../ExportPlugin.cs
           # and path_utils.cpp). Since assembly_name is now per channel, the
-          # solution MUST be named to match (CACHE_BASENAME) — a BriskaBlast.sln
+          # solution MUST be named to match (CACHE_BASENAME) — a BriskaBlast.slnx
           # against assembly_name=BriskaBlastDev makes the export report "no
           # solution file" and ship a C#-less .pck. The csproj filename stays
-          # BriskaBlast.csproj; only the .sln name tracks the channel.
-          dotnet new sln --name "$CACHE_BASENAME"
-          dotnet sln "$CACHE_BASENAME.sln" add "$CACHE_BASENAME.csproj"
+          # BriskaBlast.csproj; only the .slnx name tracks the channel.
+          dotnet new sln --format slnx --name "$CACHE_BASENAME"
+          dotnet sln "$CACHE_BASENAME.slnx" add "$CACHE_BASENAME.csproj"
         working-directory: client
 
       - name: dotnet restore (warm NuGet cache)
-        # Target the solution explicitly: the per-channel .sln (BriskaBlastDev.sln)
+        # Target the solution explicitly: the per-channel .slnx (BriskaBlastDev.slnx)
         # and BriskaBlast.csproj now have different base names, so a bare
         # `dotnet restore` errors with MSB1011 ("more than one project or
-        # solution file"). Restoring the .sln covers the csproj it references.
-        run: dotnet restore "$CACHE_BASENAME.sln"
+        # solution file"). Restoring the .slnx covers the csproj it references.
+        run: dotnet restore "$CACHE_BASENAME.slnx"
         working-directory: client
 
       - name: Fetch WebRTC GDExtension

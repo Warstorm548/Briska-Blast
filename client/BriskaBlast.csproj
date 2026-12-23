@@ -1,6 +1,6 @@
 <Project Sdk="Godot.NET.Sdk/4.6.3">
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <RootNamespace>BriskaBlast</RootNamespace>
     <Nullable>enable</Nullable>
@@ -40,7 +40,7 @@
   <!--
     Per-channel runtime-cache isolation is driven entirely by renaming this
     project file per channel in CI (release-client.yml): Godot derives the
-    expected `<assembly_name>.sln` AND `<assembly_name>.csproj` paths from
+    expected `<assembly_name>.slnx` AND `<assembly_name>.csproj` paths from
     dotnet/project/assembly_name, and the csproj filename also sets the default
     AssemblyName → so the output DLL and the `data_<name>_<platform>` runtime
     cache folder all align with no <AssemblyName> override needed here.
