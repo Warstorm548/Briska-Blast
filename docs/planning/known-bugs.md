@@ -61,6 +61,33 @@ resurfaces unintentionally later.
 
 ---
 
+## A crashed player can take the master ball with them, leaving no ball in play
+
+- **Status:** open, already known; recorded 2026-12-23 after it was reproduced on
+  game 0.36.1 with two scripted Linux clients on the dev server.
+- **Affects:** any match where a player's game dies without closing its connection
+  while the master ball is on their screen, or is sent to them shortly afterwards.
+  The ball code is unchanged since 0.36.0, so earlier builds should behave the same.
+- **Symptom:** no ball on any screen, including after the player rejoins. Nobody can
+  score, so the match cannot reach its win condition. In the test it stayed that way
+  for over two minutes, until the match was stopped.
+- **Cause:** there is no watchdog for the master (primary) ball. A new one is only
+  spawned at match start and when the current one crosses a goal
+  (`GameScene.OnScore` -> `SpawnServeBall`, `client/src/game/GameScene.Ball.cs`), so
+  a master that disappears any other way is never replaced. It can disappear because
+  the surviving client needs about 14s to notice a dead WebRTC link; until then the
+  channel still reads as open and `NetGameController` hands balls into it. In the
+  test the master was sent 2s after the other game was killed.
+- **Fix direction:** add a master-ball watchdog that notices when no client holds the
+  master and has exactly one client spawn a replacement. It has to allow for a ball
+  in transit between screens and for the rejoin pause, or it would create a second
+  master. Noticing a dead peer sooner (see "Rejoining within ~14s of a crash fails"
+  above) would narrow the window but not close it: a ball already on the crashed
+  player's screen is still lost.
+- **Workaround:** none in-match; leave and host a new session.
+
+---
+
 ## ✅ Chat input stops accepting typing after every send (lobby and match)
 
 - **Status:** ✅ **resolved in game 0.34.1**. Previously marked resolved in 0.33.0
