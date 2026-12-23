@@ -62,6 +62,10 @@ can open the same folder (`launcher/src/paths.rs::logs_dir`).
   which is the previously-silent drop behind "no balls crossing".
 - **`SignalingClient` / `SessionContext` / `SingleInstance` / `GameScene`** — connect/
   reconnect, identity, single-instance rendezvous, and session lifecycle.
+- **`PortalLabels`** (`net.reconnect`) — each reconnect-timeout update from the server:
+  time received, local time, and the correction between them (**Warn** above 2s). Also
+  countdowns starting, clearing and ending, **Warn** when updates stop for 20s or 0:00
+  passes unconfirmed, and every label state change.
 
 ## Server (Rust + tracing)
 

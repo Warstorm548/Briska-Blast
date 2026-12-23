@@ -25,7 +25,8 @@ a **category tag**.
   (`SystemControlled` = game-owned but static, e.g. the corner barriers; `SystemHandled`
   = random spawns with a host-tunable cadence, e.g. the ball splitter and loot pickups;
   `Ui` = screen furniture drawn on a
-  `CanvasLayer`, e.g. the hotbar slot frame — the other three all answer "who moves this
+  `CanvasLayer`, e.g. the hotbar slot frame, or in the arena itself for the portal
+  nameplates — the other three all answer "who moves this
   thing in the arena", which a UI sprite has no answer to).
 - `Entries` — the table ("grid"): one `AssetEntry(id, name, res-path, category)` row
   per sprite.

@@ -110,6 +110,11 @@ public partial class SignalingClient
     /// "reconnecting…" overlay. Resolved by <see cref="PeerJoined"/> (they
     /// rejoined) or <see cref="PeerLeft"/> (the window elapsed).</summary>
     public event Action<string, int>? PeerReconnecting;
+    /// <summary>How long a dropped player, host or not, has left before their slot
+    /// is lost. Carries (playerId, remainingSecs). Sent at the drop and then every
+    /// 15s until they return or time runs out; the server owns this clock, so each
+    /// one overrides any local countdown.</summary>
+    public event Action<string, int>? ReconnectCountdown;
 
     // WebRTC negotiation relays (server attests `from`). The transport layer
     // subscribes to these and feeds them into the matching peer connection.

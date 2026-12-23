@@ -60,6 +60,24 @@ public partial class GameScene
         UpdateOverlay();
     }
 
+    /// <summary>The server restated how long a dropped player has left.</summary>
+    private void OnReconnectCountdown(string playerId, int remainingSecs) =>
+        _portalLabels.SyncCountdown(playerId, remainingSecs);
+
+    /// <summary>A player (re)identified. Covers a returning host too, whose
+    /// <c>HostReconnected</c> always follows this.</summary>
+    private void OnPeerBackInGame(string playerId, string username) =>
+        _portalLabels.ClearCountdown(playerId, "rejoined");
+
+    /// <summary>A player's slot is gone, by choice or by timeout. A "disconnect"
+    /// is neither: the server sends it for a host whose slot it is about to hold,
+    /// so it must not take the label down.</summary>
+    private void OnPeerLeftInGame(string playerId, string reason)
+    {
+        if (reason != "disconnect")
+            _portalLabels.Remove(playerId, reason);
+    }
+
     /// <summary>This client lost its own connection. Raise the hint — the match is
     /// still running on the other screens.</summary>
     private void OnSelfReconnecting()

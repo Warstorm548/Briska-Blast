@@ -32,6 +32,8 @@ public partial class GameScene
         _state.ApplyScores(scores);
         _view.Render(_state); // one last paint, then the sim freezes (_PhysicsProcess early-returns)
         _leaderboard.SyncFrom(_state);
+        // Players leave from here on, and none of it is a dropped connection.
+        _portalLabels.SetProcess(false);
 
         // The match is over: drop the pause overlays if they were open (the Esc
         // menu and a pause-on-rejoin hold alike — the end screen supersedes

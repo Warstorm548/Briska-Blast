@@ -9,6 +9,27 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.36.0] — 2026-12-22
+
+**Every portal now says whose screen it leads to.** Each portal edge carries that
+player's username on a translucent plate, centred along the edge and turned to follow
+it. It sits under the balls and never affects them.
+
+**If that player drops, their name stays up with the time they have left to rejoin.**
+Requires server 0.37.0 for the countdown; on an older server the label reads "offline"
+instead.
+
+### Added
+
+- Portal username labels. Long names shrink to fit. The plate is placeholder art.
+- Reconnect countdown on the label. It runs locally and is corrected by the server
+  every 15s. The label comes down once the player leaves or their time runs out.
+- `net.reconnect` log category: every timeout update received with the size of the
+  correction, plus countdowns starting, clearing, ending, going quiet, or reaching
+  0:00 without the server confirming it.
+
+---
+
 ## [0.35.1] — 2026-09-08
 
 **The Full Barrier now defaults to 5 seconds instead of 30.** Requires server 0.36.1
