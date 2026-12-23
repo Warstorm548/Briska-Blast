@@ -64,8 +64,11 @@ When the game ends with anything but exit code 0, the launcher
 - **Directly after `shutdown: game code finished`** → it crashed on exit, after the
   game was done. webrtc-native 1.2.1 is known to do this now and then
   ([#195](https://github.com/godotengine/webrtc-native/issues/195)).
-- **Without that shutdown line** → it crashed while running.
-- **Neither line** → the game hung, or the launcher was closed before the game was.
+- **Without that shutdown line** → the process ended before the game could shut down:
+  a crash, or someone force-closing it (often because it hung). `signal 9`, or exit code
+  1 from Windows Task Manager, points to a forced close.
+- **Neither line** → the game is still running or hung, or the launcher was closed before
+  the game ended.
 
 It comes from the launcher because native teardown runs after the game's C# code
 and log file are gone. A run that crashed before opening a log gets no line.

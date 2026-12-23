@@ -30,12 +30,17 @@ STAMP="${DEST}/.fetched-version"
 # Folder used up to 1.1.x. Left in place, Godot would load both copies.
 LEGACY_DEST="${CLIENT_DIR}/addons/webrtc"
 
-if [ -f "${LEGACY_DEST}/webrtc.gdextension" ]; then
-  echo "Removing the old webrtc-native addon at ${LEGACY_DEST}"
-  rm -rf "$LEGACY_DEST"
-fi
+# Only called once the pinned version is in place, so a failed fetch never leaves
+# the project without a working addon.
+remove_legacy() {
+  if [ -f "${LEGACY_DEST}/webrtc.gdextension" ]; then
+    echo "Removing the old webrtc-native addon at ${LEGACY_DEST}"
+    rm -rf "$LEGACY_DEST"
+  fi
+}
 
 if [ -f "$MARKER" ] && [ "$(cat "$STAMP" 2>/dev/null)" = "$VERSION" ]; then
+  remove_legacy
   echo "webrtc-native ${VERSION} already present at ${DEST} — skipping (delete the dir to re-fetch)."
   exit 0
 fi
@@ -59,20 +64,24 @@ if [ "$actual_sha" != "$EXPECTED_SHA256" ]; then
   exit 1
 fi
 
-# The archive's top-level folder is `addons/`, so extracting into CLIENT_DIR
-# produces client/addons/webrtc_native/. The zip has no symlinks, so either tool is
-# safe; prefer unzip when available, fall back to Python's zipfile.
-rm -rf "$DEST"
+# Extract to a staging folder and swap it in only once it checks out. The zip has
+# no symlinks, so either tool is safe; prefer unzip, fall back to Python's zipfile.
+STAGED="${TMP}/staged/addons/webrtc_native"
+mkdir -p "${TMP}/staged"
 if command -v unzip >/dev/null 2>&1; then
-  unzip -q -o "${TMP}/webrtc.zip" -d "$CLIENT_DIR"
+  unzip -q -o "${TMP}/webrtc.zip" -d "${TMP}/staged"
 else
-  python3 -m zipfile -e "${TMP}/webrtc.zip" "$CLIENT_DIR"
+  python3 -m zipfile -e "${TMP}/webrtc.zip" "${TMP}/staged"
 fi
 
-if [ ! -f "$MARKER" ]; then
-  echo "ERROR: expected ${MARKER} after extraction — did the archive layout change?" >&2
+if [ ! -f "${STAGED}/webrtc_native.gdextension" ]; then
+  echo "ERROR: expected addons/webrtc_native/webrtc_native.gdextension after extraction — did the archive layout change?" >&2
   exit 1
 fi
 
+mkdir -p "$(dirname "$DEST")"
+rm -rf "$DEST"
+mv "$STAGED" "$DEST"
 echo "$VERSION" > "$STAMP"
+remove_legacy
 echo "webrtc-native ${VERSION} installed at ${DEST}"

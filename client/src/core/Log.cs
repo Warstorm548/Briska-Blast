@@ -130,7 +130,8 @@ public partial class Log : Node
     {
         // Last thing the game can log: native teardown (including the WebRTC
         // extension's) runs after C# is gone. If the launcher's crash line
-        // follows this one the crash was on exit; without it, it was mid-game.
+        // follows this one the crash was on exit. Without this line the process ended
+        // early: a crash, or a forced close.
         if (_file != null)
             Info("boot", "shutdown: game code finished");
         CloseFile();
