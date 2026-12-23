@@ -78,12 +78,13 @@ resurfaces unintentionally later.
   the surviving client needs about 14s to notice a dead WebRTC link; until then the
   channel still reads as open and `NetGameController` hands balls into it. In the
   test the master was sent 2s after the other game was killed.
-- **Fix direction:** add a master-ball watchdog that notices when no client holds the
-  master and has exactly one client spawn a replacement. It has to allow for a ball
-  in transit between screens and for the rejoin pause, or it would create a second
-  master. Noticing a dead peer sooner (see "Rejoining within ~14s of a crash fails"
-  above) would narrow the window but not close it: a ball already on the crashed
-  player's screen is still lost.
+- **Fix direction:** the ball-loss watchdog already designed in
+  [`roadmap.md`](roadmap.md) and
+  [`multiplayer-client-stages.md`](multiplayer-client-stages.md): the ball holder
+  broadcasts a heartbeat, and the lowest-id connected player serves after a gap.
+  Noticing a dead peer sooner (see "Rejoining within ~14s of a crash fails" above)
+  would narrow the window but not close it: a ball already on the crashed player's
+  screen is still lost.
 - **Workaround:** none in-match; leave and host a new session.
 
 ---
