@@ -36,7 +36,7 @@ Log.Warn("game.handoff", $"DROPPED ball={id} peer={pid} — channel not open (ba
 | **Location** | `<data_dir>/log<channel>/` — `logdev` / `logea` / `logstable`, under the launcher-known per-user data dir (`Paths.LogDir()`). |
 | **Filename** | `briskablast_<channel>_<YYYY-MM-DD_HH-mm-ss>.log` (channel in the name too, so a file sent on its own is self-identifying). |
 | **Begins** | When the winning instance boots (autoload `_EnterTree`). A **rejected duplicate** instance writes no file. |
-| **Ends** | When the process terminates — clean exit flushes/closes; a crash/hang ends at the last flushed line (`AutoFlush` keeps the tail on disk). |
+| **Ends** | When the process terminates — a clean exit writes `[boot] shutdown: game code finished` and closes; a crash/hang ends at the last flushed line (`AutoFlush` keeps the tail on disk). |
 | **Not split by** | Menus, match transitions, `GameOver`, disconnects. One sitting = one file, with in-file `session <CODE>` markers. A new file appears only on **relaunch**. |
 | **Retention** | Newest **20** runs per channel folder; older pruned on open. |
 
@@ -50,7 +50,25 @@ can open the same folder (`launcher/src/paths.rs::logs_dir`).
 > logger path is frozen at boot — so it can't land in the launcher-discoverable
 > per-channel folder. The C# sink writes to the path the game already resolves.
 > Trade-off: a hard *native* crash isn't captured by a C# sink; mitigated by
-> AutoFlush. Add a Godot built-in backstop later only if a native crash is suspected.
+> AutoFlush and by the launcher's crash line (below).
+
+### Crash line written by the launcher
+
+When the game ends with anything but exit code 0, the launcher
+(`launcher/src/game_launch/mod.rs`) appends one line to that run's log:
+
+```
+[HH:mm:ss.fff] [ERROR] [launcher.exit] game process ended abnormally: exit code 0xC0000005
+```
+
+- **Directly after `shutdown: game code finished`** → it crashed on exit, after the
+  game was done. webrtc-native 1.2.1 is known to do this now and then
+  ([#195](https://github.com/godotengine/webrtc-native/issues/195)).
+- **Without that shutdown line** → it crashed while running.
+- **Neither line** → the game hung, or the launcher was closed before the game was.
+
+It comes from the launcher because native teardown runs after the game's C# code
+and log file are gone. A run that crashed before opening a log gets no line.
 
 ### What's instrumented
 

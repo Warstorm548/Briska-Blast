@@ -5,6 +5,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.24.0] — 2026-12-23
+
+**If the game crashes, its log file now says so.**
+
+### Added
+
+- When the game ends with an error, the launcher adds a line with the exit code to
+  that run's game log. It covers crashes the game cannot record itself, such as one
+  while closing. Nothing is added after a normal exit, or if the launcher was closed
+  before the game was.
+
+---
+
 ## [0.23.1] — 2026-11-02
 
 **Security patch: game installs and launcher updates now unpack zip archives with
