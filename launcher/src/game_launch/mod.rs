@@ -26,10 +26,10 @@
 use crate::channel::Channel;
 use crate::updater::branches::installed_manifest;
 use serde::Serialize;
+use std::collections::HashSet;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
-use std::time::SystemTime;
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
@@ -125,7 +125,7 @@ pub async fn spawn_and_wait(
     // Run the game from its install dir so relative resource paths resolve.
     cmd.current_dir(&install_dir);
 
-    let spawned_at = SystemTime::now();
+    let earlier_logs = crate::paths::logs_dir(channel).and_then(|dir| game_logs(&dir, channel));
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("spawn {}: {e}", exe_path.display()))?;
@@ -140,7 +140,7 @@ pub async fn spawn_and_wait(
         .map_err(|e| format!("wait on game process: {e}"))?;
     tracing::info!(?channel, ?status, "game process exited");
     if let Some(reason) = abnormal_exit(status) {
-        report_abnormal_exit(channel, spawned_at, &reason);
+        report_abnormal_exit(channel, earlier_logs, &reason);
     }
 
     // Cleanup happens via the HandoffCleanup Drop impl when this function
@@ -174,9 +174,14 @@ fn describe_abnormal_exit(code: Option<i32>, signal: Option<i32>) -> Option<Stri
 /// Note a crash in the game's own log file, so the log a player sends us shows
 /// it. The game can't do this itself: native teardown runs after its C# code,
 /// and its log, are gone. Best-effort — a failure here is only a launcher warning.
-fn report_abnormal_exit(channel: Channel, spawned_at: SystemTime, reason: &str) {
-    let result = crate::paths::logs_dir(channel)
-        .and_then(|dir| append_exit_line(&dir, channel, spawned_at, reason));
+fn report_abnormal_exit(
+    channel: Channel,
+    earlier_logs: std::io::Result<HashSet<PathBuf>>,
+    reason: &str,
+) {
+    let result = earlier_logs.and_then(|earlier| {
+        append_exit_line(&crate::paths::logs_dir(channel)?, channel, &earlier, reason)
+    });
     match result {
         Ok(Some(log)) => {
             tracing::warn!(?channel, reason, log = %log.display(), "game ended abnormally")
@@ -188,30 +193,34 @@ fn report_abnormal_exit(channel: Channel, spawned_at: SystemTime, reason: &str) 
     }
 }
 
-/// Append the crash line to the newest log written since `spawned_at`. Older
-/// logs belong to earlier runs and are never touched. Returns the log used.
-/// The line format mirrors `client/src/core/Log.cs`.
-fn append_exit_line(
-    dir: &Path,
-    channel: Channel,
-    spawned_at: SystemTime,
-    reason: &str,
-) -> std::io::Result<Option<PathBuf>> {
+/// The game's log files for `channel` in `dir`.
+fn game_logs(dir: &Path, channel: Channel) -> std::io::Result<HashSet<PathBuf>> {
     let prefix = format!("briskablast_{}_", channel.dir_name());
-    let mut newest: Option<(SystemTime, PathBuf)> = None;
+    let mut logs = HashSet::new();
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if !name.starts_with(&prefix) || !name.ends_with(".log") {
-            continue;
-        }
-        let modified = entry.metadata()?.modified()?;
-        if modified >= spawned_at && newest.as_ref().is_none_or(|(t, _)| modified > *t) {
-            newest = Some((modified, entry.path()));
+        if name.starts_with(&prefix) && name.ends_with(".log") {
+            logs.insert(entry.path());
         }
     }
-    let Some((_, path)) = newest else {
+    Ok(logs)
+}
+
+/// Append the crash line to the log this run created: the one not in `earlier`,
+/// the logs that existed before the spawn. Compared by name rather than by time,
+/// so a clock change can't pick another run's log. Returns the log used.
+/// The line format mirrors `client/src/core/Log.cs`.
+fn append_exit_line(
+    dir: &Path,
+    channel: Channel,
+    earlier: &HashSet<PathBuf>,
+    reason: &str,
+) -> std::io::Result<Option<PathBuf>> {
+    // Names end in a timestamp, so `max` is the latest if there is ever more than one.
+    let logs = game_logs(dir, channel)?;
+    let Some(path) = logs.difference(earlier).max().cloned() else {
         return Ok(None);
     };
     let mut log = std::fs::OpenOptions::new().append(true).open(&path)?;
@@ -354,18 +363,12 @@ mod tests {
         let old = dir.path().join("briskablast_dev_2026-01-01_00-00-00.log");
         let current = dir.path().join("briskablast_dev_2026-01-02_00-00-00.log");
         let other_channel = dir.path().join("briskablast_ea_2026-01-02_00-00-00.log");
-        for path in [&old, &current, &other_channel] {
-            std::fs::write(path, "existing\n").unwrap();
-        }
-        let spawned_at = SystemTime::now() - std::time::Duration::from_secs(60);
-        std::fs::File::options()
-            .write(true)
-            .open(&old)
-            .unwrap()
-            .set_modified(spawned_at - std::time::Duration::from_secs(60))
-            .unwrap();
+        std::fs::write(&old, "existing\n").unwrap();
+        let earlier = game_logs(dir.path(), Channel::Dev).unwrap();
+        std::fs::write(&current, "existing\n").unwrap();
+        std::fs::write(&other_channel, "existing\n").unwrap();
 
-        let used = append_exit_line(dir.path(), Channel::Dev, spawned_at, "exit code 1").unwrap();
+        let used = append_exit_line(dir.path(), Channel::Dev, &earlier, "exit code 1").unwrap();
 
         assert_eq!(used, Some(current.clone()));
         let text = std::fs::read_to_string(&current).unwrap();
@@ -382,9 +385,14 @@ mod tests {
     #[test]
     fn crash_without_a_log_from_this_run_is_harmless() {
         let dir = tempfile::tempdir().unwrap();
-        let used =
-            append_exit_line(dir.path(), Channel::Dev, SystemTime::now(), "exit code 1").unwrap();
+        // An earlier run's log dated in the future, as after the clock moved back.
+        let old = dir.path().join("briskablast_dev_2099-01-01_00-00-00.log");
+        std::fs::write(&old, "existing\n").unwrap();
+        let earlier = game_logs(dir.path(), Channel::Dev).unwrap();
+
+        let used = append_exit_line(dir.path(), Channel::Dev, &earlier, "exit code 1").unwrap();
+
         assert_eq!(used, None);
-        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), "existing\n");
     }
 }
