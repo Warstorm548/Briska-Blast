@@ -72,6 +72,8 @@ After `Identified`, the client and server exchange the messages documented in `s
 
 Lobby lifecycle frames (server → client): `PeerJoined { player_id, username }` (`username` empty when none is on file), `PeerLeft { reason }` (`"disconnect"` for a dropped socket, `"leave"` for a deliberate `Leave`), `HostChanged { player_id }` (host role moved — currently only via a voluntary `/session/{code}/host` transfer), `SessionEnded { reason }`, and `Kicked { reason }`.
 
+Mid-match drop: `ReconnectCountdown { player_id, remaining_secs }` is broadcast at the drop and every 15s while the slot is held (`COUNTDOWN_SYNC_INTERVAL` in `server/src/signaling/ws/disconnect.rs`). It is the real deadline, and the server owns that clock; `grace_secs` on `PeerReconnecting` / `HostReconnecting` is only how long to show an overlay. Resolved by `PeerJoined`, `PeerLeft { reason: "reconnect_timeout" }` or `SessionEnded`.
+
 ## End-to-end signaling flow
 
 ```text

@@ -135,6 +135,16 @@ cases, mirroring the Waiting semantics:
   /session/<code>` stops listing them. (Previously the slot was kept until the
   session TTL.)
 
+**Announcing the time left (server 0.37.0).** For host and joiner drops alike, the
+slot-hold task broadcasts `ReconnectCountdown { remaining_secs }` at the drop and every
+15s. That is 120s counting down, except when a **host** drops with fewer than two others
+connected: `promote_demote_or_end_active` will end the session at 30s, so 30s is what is
+announced. It is recomputed per tick because another drop can change the answer.
+
+The server has no WebSocket heartbeat, so the clock starts when it *notices* the drop. A
+closed or crashed game is immediate; a silent network loss can take longer. Clients show
+"offline" on the portal label until the first countdown frame arrives.
+
 ### WebRTC fails for one peer to all others (symmetric NAT)
 
 A symmetric-NAT player can complete `Identify` and receive

@@ -159,6 +159,15 @@ pub enum ServerMsg {
     /// or `PeerLeft { reason: "reconnect_timeout" }` (the window elapsed). The
     /// host's equivalent is `HostReconnecting` (which also drives promotion).
     PeerReconnecting { player_id: String, grace_secs: u64 },
+    /// Broadcast while a dropped mid-game player's slot is held, host and joiner
+    /// alike: once at the drop, then on a fixed beat until the hold resolves.
+    /// `remaining_secs` is how long they have left to get back in. The server
+    /// owns this clock; clients count down locally and correct themselves on
+    /// each frame, so a missed one (or a deadline that moved) heals on the next.
+    /// Separate from `PeerReconnecting` / `HostReconnecting`, whose `grace_secs`
+    /// is only an overlay duration and which older clients would re-raise the
+    /// overlay for if they were repeated.
+    ReconnectCountdown { player_id: String, remaining_secs: u64 },
     /// Broadcast when the host role moves to a different player. Fired by a
     /// voluntary `/session/:code/host` transfer (lobby) and by automatic
     /// join-order promotion when a disconnected host fails to return within the
@@ -541,6 +550,20 @@ mod tests {
 
         let json = serde_json::to_string(&ServerMsg::MatchResumed { countdown_secs: 3 }).unwrap();
         assert_eq!(json, r#"{"type":"match_resumed","countdown_secs":3}"#);
+    }
+
+    /// Countdown wire shape: field names the client parser matches on.
+    #[test]
+    fn reconnect_countdown_serializes_expected_fields() {
+        let json = serde_json::to_string(&ServerMsg::ReconnectCountdown {
+            player_id: "000000002".into(),
+            remaining_secs: 105,
+        })
+        .unwrap();
+        assert_eq!(
+            json,
+            r#"{"type":"reconnect_countdown","player_id":"000000002","remaining_secs":105}"#
+        );
     }
 
     /// MatchStarted is an empty struct variant so later fields stay additive;
