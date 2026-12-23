@@ -51,6 +51,9 @@ public partial class SignalingClient
                 case "peer_reconnecting":
                     PeerReconnecting?.Invoke(Str(root, "player_id"), IntProp(root, "grace_secs"));
                     break;
+                case "reconnect_countdown":
+                    ReconnectCountdown?.Invoke(Str(root, "player_id"), IntProp(root, "remaining_secs"));
+                    break;
                 case "start_signaling":
                     StartSignaling?.Invoke(
                         Str(root, "gamemode"),

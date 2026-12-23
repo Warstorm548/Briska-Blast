@@ -22,9 +22,10 @@ public enum AssetCategory
     /// <summary>Spawned by the game on a host-tunable cadence — the ball splitter and
     /// future random-spawn elements. Enumerated by <see cref="SpriteRegistry.SystemSpawns"/>.</summary>
     SystemHandled,
-    /// <summary>Screen furniture, not a world object — the hotbar slot frame and future
-    /// HUD chrome. Never spawned, never simulated, never collided with; it exists only to
-    /// be drawn on a <see cref="Godot.CanvasLayer"/>. The other three values all answer
+    /// <summary>Screen furniture, not a world object — the hotbar slot frame, the portal
+    /// nameplates and future HUD chrome. Never spawned, never simulated, never collided
+    /// with; it exists only to be drawn, usually on a <see cref="Godot.CanvasLayer"/> (the
+    /// nameplates sit in the arena so balls pass over them). The other three values all answer
     /// "who moves this thing in the arena", which no UI sprite has an answer to.</summary>
     Ui,
 }
@@ -55,6 +56,10 @@ public enum AssetId
     /// mouth below the paddle. Drawn from three regions of one sprite so its rounded
     /// caps keep their shape at any span — see <c>View2D</c>.</summary>
     FullBarrier = 9,
+    /// <summary>The trapezoid behind a portal's username, drawn for the top edge and
+    /// rotated for the sides — see <c>PortalLabels</c>. Its colour and transparency are
+    /// in the sprite itself. Placeholder art.</summary>
+    PortalNameplate = 10,
 }
 
 /// <summary>One row of the asset lookup table: a stable id, a human label, the
@@ -99,6 +104,7 @@ public partial class SpriteRegistry : Node
         new(AssetId.ItemSlot, "ItemSlot", "res://src/assets/sprites/ActionBarArea/ItemSlotV3.png", AssetCategory.Ui),
         new(AssetId.BarrierShield, "BarrierShield", "res://src/assets/sprites/loottable/BarrierShieldIcon.png", AssetCategory.SystemHandled),
         new(AssetId.FullBarrier, "FullBarrier", "res://src/assets/sprites/loottable/FullBarrier.png", AssetCategory.SystemControlled),
+        new(AssetId.PortalNameplate, "PortalNameplate", "res://src/assets/sprites/ui/PortalNameplate.png", AssetCategory.Ui),
     };
 
     private readonly Dictionary<AssetId, AssetEntry> _byId = new();

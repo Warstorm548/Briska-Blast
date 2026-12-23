@@ -104,6 +104,24 @@ receiver's screen). Because a ball is only ever
 drawn on one screen, there is **no continuous ball-state stream and no
 reconciliation** — the only timing artifact is the handoff gap.
 
+### Portal labels (game 0.36.0)
+
+Each portal edge names the player behind it (`client/src/game/view/PortalLabels.cs`): a
+plate and username centred on the edge, rotated to run along it, drawn below the balls.
+Sizes are fractions of arena height. One top-edge sprite (`AssetId.PortalNameplate`)
+serves all three edges.
+
+| State | Label |
+|---|---|
+| Connected | username |
+| Dropped, slot held | username and time left (`ReconnectCountdown`) |
+| Link lost, no countdown received | username and "offline" |
+| Left, or time ran out | removed |
+
+The countdown runs locally between the server's 15s updates and keeps running while the
+match is paused for another rejoiner. If 0:00 passes with no verdict from the server for
+5s, the label falls back to "offline".
+
 ## Collisions
 
 All collisions use trigonometric angle reflection:

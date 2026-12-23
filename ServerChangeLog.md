@@ -5,6 +5,25 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.37.0] — 2026-12-22
+
+**Players can now see how long someone who dropped has left to get back in.** The
+reconnect rules themselves are unchanged.
+
+### Added
+
+- **`reconnect_countdown { player_id, remaining_secs }`**, broadcast when a player's
+  connection drops mid-match and every 15s until they return or run out of time.
+  Until now clients were only told how long to show the "reconnecting…" overlay
+  (30s), never the real deadline.
+- The figure accounts for the one case that isn't 120s: a host who drops with fewer
+  than two others connected has 30s, because the match ends at the promotion mark.
+  It is recomputed for every update, since who is connected can change.
+
+**No `min_game_version` change.** Older clients ignore the new frame.
+
+---
+
 ## [0.36.2] — 2026-11-02
 
 **Security patch: TLS and dependency fixes. No behaviour or protocol change.**

@@ -46,6 +46,7 @@ public partial class GameScene : Node2D
 
     private GameState _state = null!;
     private View2D _view = null!;
+    private PortalLabels _portalLabels = null!;
     private readonly StepResult _step = new();
 
     private SignalingClient? _signaling;
@@ -137,6 +138,11 @@ public partial class GameScene : Node2D
         _view = new View2D();
         AddChild(_view);
 
+        // Who is behind each portal. After BuildEdges, which decides that.
+        _portalLabels = new PortalLabels();
+        AddChild(_portalLabels);
+        _portalLabels.Bind(_state);
+
         // The action bar fills the strip the arena just gave up. Its own CanvasLayer
         // sits below the reconnect overlay (100) and the pause / end-game menus (200),
         // so those still cover it.
@@ -177,6 +183,9 @@ public partial class GameScene : Node2D
             _signaling.HostReconnecting += OnHostReconnecting;
             _signaling.HostReconnected += OnHostReconnected;
             _signaling.PeerReconnecting += OnPeerReconnecting;
+            _signaling.ReconnectCountdown += OnReconnectCountdown;
+            _signaling.PeerJoined += OnPeerBackInGame;
+            _signaling.PeerLeft += OnPeerLeftInGame;
             _signaling.Reconnecting += OnSelfReconnecting;
             _signaling.Reconnected += OnSelfReconnected;
         }
@@ -233,6 +242,9 @@ public partial class GameScene : Node2D
             _signaling.HostReconnecting -= OnHostReconnecting;
             _signaling.HostReconnected -= OnHostReconnected;
             _signaling.PeerReconnecting -= OnPeerReconnecting;
+            _signaling.ReconnectCountdown -= OnReconnectCountdown;
+            _signaling.PeerJoined -= OnPeerBackInGame;
+            _signaling.PeerLeft -= OnPeerLeftInGame;
             _signaling.Reconnecting -= OnSelfReconnecting;
             _signaling.Reconnected -= OnSelfReconnected;
             _signaling = null;
