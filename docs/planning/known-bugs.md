@@ -34,6 +34,33 @@ resurfaces unintentionally later.
 
 ---
 
+## Rejoining within ~14s of a crash fails ("Could not connect to all players")
+
+- **Status:** open. **Pre-existing**, not caused by the webrtc-native 1.2.1 update:
+  reproduced on both game 0.36.0 (plugin 1.1.0) and 0.36.1 (plugin 1.2.1).
+- **Affects:** a match where one player's game dies without closing its connection
+  (crash, kill; probably also power or network loss) and that player rejoins
+  quickly. Found 2026-12-23 with two scripted Linux clients on the dev server;
+  not yet seen in a match between real players.
+- **Symptom:** the returning player sits on the connecting screen for 30s, then
+  lands on the main menu with "Could not connect to all players (timed out)." The
+  other player's match freezes for about 25s and then resumes without them.
+- **Cause:** the surviving client only learns that the WebRTC link is dead when it
+  times out, about 14s after the drop. The server's `PeerJoined` for a quick rejoin
+  arrives before that, while the peer is still in `_peerToEdge`, so
+  `NetGameController.OnPeerRejoined` (`client/src/game/net/NetGameController.cs`)
+  returns early as "link never lost" and never calls `ResyncPeer`. The rejoiner
+  waits for a negotiation that never starts. When the old link does time out, the
+  edge becomes a wall and nothing retries.
+- **Fix direction:** the early return exists for a process-alive WebSocket blip,
+  where the mesh link really did survive, so it cannot simply be removed. The two
+  cases need telling apart: the server already knows (`identify` carries `rejoin`)
+  and pauses the match for a real rejoin, so that signal could force the resync.
+- **Workaround:** wait about 20s before rejoining. A rejoin roughly 20s after the
+  kill reconnected in the same test setup.
+
+---
+
 ## ✅ Chat input stops accepting typing after every send (lobby and match)
 
 - **Status:** ✅ **resolved in game 0.34.1**. Previously marked resolved in 0.33.0
