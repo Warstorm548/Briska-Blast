@@ -9,6 +9,22 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.36.1] — 2026-12-23
+
+**Updated the library that connects players to each other.** No gameplay change.
+
+### Changed
+
+- `webrtc-native` 1.1.0 → 1.2.1. Not 1.2.2, which can hang on exit after a match
+  (reported on macOS).
+
+### Added
+
+- The game log now ends with `shutdown: game code finished` on a normal exit. With
+  launcher 0.24.0 or newer, a crash is noted in the same file.
+
+---
+
 ## [0.36.0] — 2026-12-22
 
 **Every portal now says whose screen it leads to.** Each portal edge carries that

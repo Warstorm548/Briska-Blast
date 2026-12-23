@@ -29,4 +29,6 @@ src/core/BuildConfig.cs
 src/core/BuildConfig.cs.uid
 
 # Fetched by scripts/fetch-webrtc.sh (pinned webrtc-native GDExtension; not committed).
+addons/webrtc_native/
+# Folder name used by webrtc-native 1.1.x and older.
 addons/webrtc/

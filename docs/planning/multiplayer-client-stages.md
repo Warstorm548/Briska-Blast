@@ -72,8 +72,8 @@ DataChannels. Finish line proven by a ping/pong round-trip in the lobby
 
 **How it was built:**
 - **`webrtc-native` GDExtension**, fetched (not committed) by
-  `scripts/fetch-webrtc.sh` (pinned `1.1.0-stable`, Godot 4.1+) into
-  `client/addons/webrtc/`; CI runs it before `godot --import`. Without it
+  `scripts/fetch-webrtc.sh` (pinned `1.2.1-stable`, Godot 4.3+) into
+  `client/addons/webrtc_native/`; CI runs it before `godot --import`. Without it
   `WebRtcPeerConnection` is interface-only.
 - **Headless teardown crash:** with the extension loaded, `godot --headless`
   segfaults on *exit* (after the work + artifacts are done). CI wraps the
