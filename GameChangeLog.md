@@ -9,6 +9,21 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.37.0] — 2026-12-23
+
+**Moved the game to .NET 10.** No gameplay change. The game ships its own copy of .NET,
+and .NET 8 stopped getting security fixes on 2026-11-10. .NET 10 is supported until
+2028-11-14. Still on Godot 4.6.3.
+
+### Changed
+
+- `client/BriskaBlast.csproj` targets `net10.0`; `client/global.json` and both client
+  workflows use the .NET 10 SDK. Building the game locally now needs that SDK.
+- The generated solution file is now `.slnx` instead of `.sln`. Keep only one of them in
+  `client/`: Godot reports an error if both exist.
+
+---
+
 ## [0.36.1] — 2026-12-23
 
 **Updated the library that connects players to each other.** No gameplay change.

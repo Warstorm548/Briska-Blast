@@ -118,8 +118,8 @@ if one changes, the Reset Runtime Cache button looks for the wrong folder.
 The runtime cache folder name comes from `dotnet/project/assembly_name`
 (Godot source: `modules/mono/editor/.../ExportPlugin.cs` builds
 `data_{CSharpProjectName}_…`; `path_utils.cpp::get_csharp_project_name()` returns
-`assembly_name`). **But Godot also derives the `.sln` and `.csproj` paths from it** —
-it runs `dotnet publish <assembly_name>.csproj` against `<assembly_name>.sln`. So a
+`assembly_name`). **But Godot also derives the `.slnx` and `.csproj` paths from it** —
+it runs `dotnet publish <assembly_name>.csproj` against `<assembly_name>.slnx`. So a
 per-channel rename must change **all three in lockstep**, or the C# silently fails to
 compile and the `.pck` ships empty (54–236 KB instead of ~80 MB):
 
@@ -127,9 +127,10 @@ The CI recipe (in `release-client.yml`, all at build time):
 1. `sed` `project/assembly_name` → `BriskaBlast{,EA,Dev}` in `project.godot`.
 2. `mv BriskaBlast.csproj <name>.csproj` (the filename also sets the default
    `AssemblyName`, so the output DLL aligns).
-3. Generate `<name>.sln` referencing `<name>.csproj`.
-4. `dotnet restore <name>.sln` **explicitly** (a bare `dotnet restore` hits MSB1011 once
-   the `.sln` and `.csproj` base names differ).
+3. Generate `<name>.slnx` referencing `<name>.csproj`. Godot also accepts a `.sln`, but
+   having both for one project is an error.
+4. `dotnet restore <name>.slnx` **explicitly** (a bare `dotnet restore` hits MSB1011 once
+   the `.slnx` and `.csproj` base names differ).
 
 The export **binary name is unchanged** (`BriskaBlast.exe` / `.x86_64` / `.app`), so only
 the assembly + runtime-cache folder are renamed — the launcher's install/launch path
@@ -164,6 +165,6 @@ deletion only; an auto-cleanup gated on "no stable installed" is a deferred foll
   `channel.rs` (`cache_basename`), `paths.rs` (`runtime_cache_dir`,
   `clear_runtime_cache`), `app/handlers/{install,maintenance}.rs`,
   `ui/center/{repair_confirm,reset_cache_confirm,settings}.rs`.
-- Game/CI: `.github/workflows/release-client.yml` (assembly/`.sln`/`.csproj` rename,
+- Game/CI: `.github/workflows/release-client.yml` (assembly/`.slnx`/`.csproj` rename,
   `files.json` generation, strict macOS verify).
 - Changelogs: `GameChangeLog.md` / `LauncherChangeLog.md` (0.17.0).
