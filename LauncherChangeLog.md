@@ -16,6 +16,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   while closing. Nothing is added after a normal exit, or if the launcher was closed
   before the game was.
 
+### Changed
+
+- **macOS 15 or newer is now required**, up from 11, to match the game (0.37.0). On an
+  older macOS, a launcher that updates itself to this version will no longer open.
+
 ---
 
 ## [0.23.1] — 2026-11-02
