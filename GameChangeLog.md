@@ -19,6 +19,9 @@ and .NET 8 stopped getting security fixes on 2026-11-10. .NET 10 is supported un
 
 - `client/BriskaBlast.csproj` targets `net10.0`; `client/global.json` and both client
   workflows use the .NET 10 SDK. Building the game locally now needs that SDK.
+- **macOS 15 or newer is now required**, on both Apple Silicon and Intel. It is the oldest
+  version Microsoft supports for .NET 10. The game previously said 11.0 (Apple Silicon)
+  and 10.12 (Intel).
 - The generated solution file is now `.slnx` instead of `.sln`. Keep only one of them in
   `client/`: Godot reports an error if both exist.
 
