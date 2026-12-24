@@ -132,10 +132,8 @@ public sealed class NetGameController : IDisposable
             _signaling.SendReportScore(ev.ScoringPlayerId, ev.Points);
     }
 
-    // TEMP diagnostic (fix/ball-handoff-entry-position): resolve a peer's display
-    // name for logs so a capture reads "peer=<the distant/India friend>" instead of
-    // an opaque player_id — makes the biased-clock side obvious when comparing two
-    // machines' logs. Falls back to the id if the roster isn't available.
+    // A peer's display name for logs, so two machines' logs can be compared by
+    // player. Falls back to the id if the roster isn't available.
     private static string PeerName(string peerId) =>
         SessionContext.Instance?.DisplayNameFor(peerId) ?? peerId;
 
@@ -185,38 +183,23 @@ public sealed class NetGameController : IDisposable
         // Perp/Tang arrived as a fraction of arena HEIGHT per second; scale by
         // THIS client's height to recover pixels/second in our own frame, so the
         // ball enters at the same relative pace/angle regardless of the sender's
-        // screen size. The transit fast-forward below is then in our pixels too.
+        // screen size.
         float h = _state.ArenaHeight;
         var (pos, vel) = BallTransform.FromCanonical(
             entryEdge, pkt.Perp * h, pkt.Tang * h, along,
             _state.ArenaWidth, _state.ArenaHeight, _spawnRadius);
 
-        // Fast-forward by transit time so the ball doesn't visually lag at entry.
-        // Both ends timestamp in the server-synced frame (ServerClock), so this
-        // measures real network delay — not the gap between two machines' wall
-        // clocks, which used to drift apart and fling the ball partway down the
-        // screen. Until our clock has a sample, skip the correction and enter
-        // cleanly at the edge; the clamp is a safety net against a bad sample.
+        // The ball starts exactly at the portal edge, however long it took to get
+        // here. Do NOT advance it by the transit time: that made balls appear partway
+        // down a distant player's screen and cost them reaction time. Nobody sees both
+        // screens, so there is no other view of the ball to keep in step with.
+        //
+        // The delay is still measured, for the log only. Both ends stamp in the
+        // server-synced frame (ServerClock), so it means nothing when synced=False.
         long rawTransitMs = _signaling.ServerNowMs() - pkt.SentTimestampMs;
-        float transit = _signaling.ClockSynced
-            ? Mathf.Clamp(rawTransitMs / 1000f, 0f, 0.5f)
-            : 0f;
-        pos += vel * transit;
-
-        // TEMP diagnostic (fix/ball-handoff-entry-position): the entry inset is
-        // vel*transit, and transit is entirely THIS client's server-clock offset
-        // estimate. Over a relayed/biased path the raw value balloons toward the
-        // 500ms clamp and shoves the ball deep inside; a healthy direct peer sits
-        // at tens of ms. Log raw vs used transit and the inward push as a fraction
-        // of arena height so a Mac/TURN capture can be compared against a WebRTC
-        // peer. Info (not Debug) so it surfaces on every channel. Remove once
-        // confirmed.
-        float pushFrac = _state.ArenaHeight > 0f
-            ? (vel.Length() * transit) / _state.ArenaHeight
-            : 0f;
         Log.Info("game.handoff",
             $"IN transit ball={pkt.BallId} peer={PeerName(peerId)} synced={_signaling.ClockSynced} " +
-            $"raw={rawTransitMs}ms used={transit * 1000f:0}ms push={pushFrac:P0}ofArenaH");
+            $"raw={rawTransitMs}ms");
 
         // Defence: drop a ball we already have (a packet replay, or a ball that
         // crossed back). Ball ids are globally unique (seat-namespaced), so this

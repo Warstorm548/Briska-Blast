@@ -32,13 +32,12 @@ public partial class SignalingClient
 
     /// <summary>Current time in the server-synced frame (ms). Both ends of a ball
     /// handoff stamp/compare with this so cross-machine wall-clock skew cancels
-    /// and the transit fast-forward reflects only real network delay. Only
+    /// and the logged transit reflects only real network delay. Only
     /// meaningful once <see cref="ClockSynced"/> is true.</summary>
     public long ServerNowMs() => _clock.NowMs((long)Time.GetTicksMsec());
 
     /// <summary>Whether the server clock offset has at least one sample. Callers
-    /// (the handoff fast-forward) should skip time-based correction until this is
-    /// true rather than trust an unsynced, machine-local reading.</summary>
+    /// should not trust a cross-machine time comparison until this is true.</summary>
     public bool ClockSynced => _clock.Synced;
 
     // A reading older than this is not shown: two probes in a row went unanswered.

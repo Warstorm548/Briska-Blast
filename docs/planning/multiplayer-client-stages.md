@@ -129,7 +129,7 @@ IPeerTransport and scores over the signaling socket. Neither touches the view.
   at Start (2–4 players; empty slots are walls).
 - **Ball handoff:** crossing a portal = a directed `Send` to that one peer; the
   ball re-enters their screen inward via a frame-independent (perp/tang/along)
-  transform (`BallTransform`), fast-forwarded by transit time. Because a ball is
+  transform (`BallTransform`), always starting at the edge. Because a ball is
   only drawn on one screen, there is **no contested-ball reconciliation and no
   continuous ball-state stream** — simpler than a shared-arena design.
 - **Scoring is server-relayed:** the scored-on client reports the last hitter;

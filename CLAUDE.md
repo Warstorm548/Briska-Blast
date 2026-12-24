@@ -29,7 +29,7 @@ Packages: `client`, `launcher`, `server`, `shared`, `tools`.
 |---|---|
 | Server foundation | ✓ Complete (current v0.37.0 — see `ServerChangeLog.md`) |
 | Shared crate | ✓ Complete (v0.7.1 — see `SharedChangeLog.md`) |
-| Game client | In progress (v0.38.0 — see `GameChangeLog.md`) |
+| Game client | In progress (v0.38.1 — see `GameChangeLog.md`) |
 | Launcher | In progress (v0.24.0 — see `LauncherChangeLog.md`) |
 
 **Build order:** Server → Game → Launcher (each depends on the previous).

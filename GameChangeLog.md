@@ -9,6 +9,30 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.38.1] — 2026-12-24
+
+**Balls now always enter at the edge of your screen.** With a distant player, balls used
+to appear partway down.
+
+### Fixed
+
+- A ball starts exactly at the portal it came through, at the same spot along it, with
+  the same speed and angle, whatever the network delay. The game used to skip it ahead by
+  its travel time: about 9% of the screen between the US and India, and up to 31% when the
+  connection stalled. You now get the full distance to react.
+- With a distant player there is still a short wait while the ball travels between
+  screens.
+
+### Changed
+
+- The `IN transit` log line keeps the measured delay (`raw=`) and drops `used=` and
+  `push=`.
+
+Each player needs this version to see the fix on their own screen. Older versions can
+still join. **No server release and no `min_game_version` change.**
+
+---
+
 ## [0.38.0] — 2026-12-23
 
 **See your ping during a match.** Settings → Game has two new checkboxes, both off to

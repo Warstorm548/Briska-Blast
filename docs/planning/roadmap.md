@@ -228,10 +228,15 @@ Grace windows remain consts (runtime config later).
 - **Trigger to start**: Players actually resize mid-match and complain, OR a windowed/borderless mode ships that makes resizing routine, OR the handoff normalization stops keying on arena height (which removes the constraint entirely).
 - **Related**: `client/src/game/GameScene.cs` (`_Ready` arena resolve), `client/src/ui/HotbarView.cs` (`HeightHFrac`, `SlotSizeHFrac`), `client/src/ui/chat/InGameChat.cs` (`ApplyHeight`, `PanelWidth`), [`extended-mode.md`](../architecture/extended-mode.md) (why the height is shared).
 
-### Use peer ping in ball traversal (game 0.38.0)
+### Send balls early for distant players (game 0.38.1)
 
-- **What**: Use the measured ping between two players to improve ball handoffs for long-distance players. `PeerPingTracker` already holds a round trip per peer; today it is only displayed.
-- **Why deferred**: Showing ping came first, on purpose. Handoffs currently estimate transit from the server-synced clock.
-- **Trap**: Peer pings are only sent while **Show Peer Ping** is on, so gameplay use must send them regardless. The reading is a round trip (one way is roughly half) and includes some frame time at both ends.
-- **Trigger to start**: Work begins on the long-distance traversal math.
-- **Related**: `client/src/game/net/PeerPingTracker.cs`, `client/src/game/net/NetGameController.cs` (`TickPings`, `OnPeerData`), [`ball-handoff-entry-turn-bug.md`](ball-handoff-entry-turn-bug.md).
+- **What**: Hide the network delay when a ball crosses to a distant player. The sender tells the peer about the ball roughly one peer ping before it reaches the portal, with the exact crossing time; the receiver holds it until then. The ball leaves one screen and enters the other at nearly the same moment, still at the edge and with its speed and angle unchanged. It also keeps the spacing between several balls intact.
+- **Why it can work**: Once a ball is heading up from the paddle, its path is fully predictable: walls and corner barriers are fixed, and splitters and pickups don't change its course. The climb takes about 1.4 s at serve speed, against a ping of about 280 ms between the US and India.
+- **Why deferred**: Game 0.38.1 fixed the visible bug by always entering balls at the edge. That is also this feature's fallback, so it came first.
+- **Trap**:
+  - Fall back to entering at the edge on arrival when the message is late or the path can't be predicted: a split ball created near the portal, or a ball near a side portal that the paddle could still hit.
+  - Peer pings are only sent while **Show Peer Ping** is on, so this must send them regardless. The reading is a round trip and includes some frame time at both ends.
+  - Handle a disconnect, pause or game over while a ball is waiting to enter.
+  - It relies on both clocks agreeing, which is **not confirmed**. The 2026-12-23 logs fit accurate clocks but can't rule out uneven real delays hiding a clock error. Check this first, for example against peer ping.
+- **Trigger to start**: Distant players find the wait distracting, OR uneven timing spoils timed multi-ball attacks.
+- **Related**: `client/src/game/net/PeerPingTracker.cs`, `client/src/game/net/NetGameController.cs` (`SendHandoff`, `TickPings`, `OnPeerData`), `client/src/game/GameSimulation.cs`, [`ball-handoff-entry-turn-bug.md`](ball-handoff-entry-turn-bug.md).

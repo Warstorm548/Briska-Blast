@@ -143,44 +143,39 @@ resurfaces unintentionally later.
 
 ## Ball enters displaced on a TURN-relayed / distant peer's screen
 
-- **Status:** open — **under active investigation**; code-level diagnosis strong,
-  **awaiting field logs to confirm** before the fix. A **diagnostic-only** build
-  (game **0.28.1-dev.1**, branch `fix/ball-handoff-entry-position`) is shipped to
-  the dev channel to capture the numbers. Full write-up + fix plan:
+- **Status:** ✅ resolved 2026-12-24 (game v0.38.1), **pending a check with the
+  India player**. Full write-up and measurements:
   [`ball-handoff-entry-turn-bug.md`](ball-handoff-entry-turn-bug.md).
-- **Affects:** any match with a peer on a **long, asymmetric path to the server**
-  (reported: a player in **India** vs. others in the USA) — in practice the same
-  peer that needs the **TURN relay** (game v0.21.0+/server v0.22.0+). Direct
-  WebRTC peers on short paths are unaffected.
+- **Affects:** game ≤ v0.38.0, any match with a distant peer (reported: a player in
+  **India** vs. others in the USA). It scales with network delay, so short-path
+  players (about 12–16 ms) never noticed it.
 - **Symptom (as reported):** on the affected player's screen the ball enters
   **late and already deep inside the field** instead of cleanly at the top edge.
   **One-directional** — balls the affected player *sends* arrive normally on a
   WebRTC peer; only balls entering *their* screen are displaced.
-- **Cause (suspected):** the receiver fast-forwards each incoming ball by its
-  transit time — `pos += vel * transit`, `transit = ourServerNowMs −
-  pkt.SentTimestampMs` clamped 0–500 ms (`NetGameController.OnPeerData`), both
-  stamped in the `ServerClock` server-synced frame. The SNTP offset estimate
-  (`offset = serverMs − (t1+t4)/2`, `ServerClock.AddSample`) **assumes a symmetric
-  path**; a long/asymmetric link (distant player → server) **biases it**, so the
-  receiver **over-fast-forwards** incoming balls (deep entry) while the balls it
-  sends are **under-fast-forwarded** by the accurate peer (clamped to the edge =
-  looks normal) — which is exactly the one-directional symptom. Aggravated by:
-  first sample seeds the offset 100 % during busy mesh setup, `MaxRttMs=1000` is
-  generous, no lowest-RTT selection, and the fast-forward clamps *time* not
-  *distance*. **Not** macOS and **not** the TURN transport itself — TURN merely
-  *reveals* it (that peer couldn't connect at all before TURN existed).
-- **Fix direction (planned, not yet built):** (1) **spatial cap** on the
-  fast-forward so the ball can never enter more than ~10–15 % of arena height
-  inward regardless of `transit` (robust against both a biased offset *and* a
-  genuinely huge real transit); (2) **clock-sync hardening** — burst probes at
-  start, seed from the **lowest-RTT** sample, require convergence before
-  `Synced`, re-tune `MaxRttMs`. See the write-up for the RTT trade-off. This is
-  the **3rd in a lineage**: it's the residual of the clock-drift fix below that
-  the server-clock *offset estimate* itself doesn't cover.
+- **Cause (measured):** the receiver deliberately skipped each incoming ball ahead by
+  its travel time (`pos += vel * transit`, `NetGameController.OnPeerData`). Logs from
+  both players for the same match (2026-12-23) show about 140 ms **each way**, which
+  is 9 % of the arena at serve speed. Late packets went deeper, up to 31 %.
+  So it was **not** one-directional: both screens did it. The India side had more late
+  balls (23 of 133 over 160 ms, against 4 of 113), which probably made it more
+  noticeable there.
+- **Not the explanation:** the earlier theory of a biased server-clock offset, which
+  predicted one direction reading high and the other low. These matched. That does not
+  prove the clocks agree, but entry no longer depends on them.
+- **Fix:** the skip is gone. A ball enters exactly at the portal edge, at the same spot
+  along it, with the same speed and angle, whatever the delay. The planned 10–15 %
+  cap was dropped: it would not have changed a 9 % entry.
+- **What remains:** the travel time itself. The ball is out of sight for about 140 ms
+  on that link. Hiding it is on the [`roadmap`](roadmap.md) ("Send balls early for
+  distant players").
+- **Regression watch:** a ball appearing away from the edge means something is moving it
+  after `BallTransform.FromCanonical`. Each client decides its own entry point, so a
+  player still on ≤ v0.38.0 keeps seeing the old behaviour.
 - **Related (resolved ancestors):** "Ball appears partway down the screen on
   non-16:9 displays" (✅ v0.7.1) and "…after several minutes (clock drift)"
   (✅ v0.10.0, which introduced `ServerClock`) — both below.
-- **Workaround:** none yet; direct-WebRTC (short-path) players are unaffected.
+- **Workaround:** update to v0.38.1.
 
 ---
 
@@ -286,7 +281,8 @@ resurfaces unintentionally later.
   cross the wire as a fraction of arena **height** per second (both components by
   the same reference, so the entry angle survives any aspect ratio), and object
   sizes/speeds in `GameScene` are fractions of the arena. Awaiting on-device
-  confirmation on two different-aspect displays.
+  confirmation on two different-aspect displays. (Game v0.38.1 removed the
+  fast-forward altogether.)
 - **Status (original):** open — needs on-device reproduction to confirm the exact mechanism.
 - **Affects:** game v0.6.0+ (Extended-mode round). Reported with **2 players**
   connected.
@@ -323,7 +319,8 @@ resurfaces unintentionally later.
   fed by a `time_sync` probe in `SignalingClient`) instead of each machine's wall
   clock, so the transit fast-forward measures real network delay and the
   per-machine skew cancels. Awaiting on-device confirmation over a >5-minute
-  session.
+  session. (Game v0.38.1 removed the fast-forward altogether, so clock error can no
+  longer move a ball; it only affects the logged delay.)
 - **Affects:** game v0.6.0–v0.9.x. Reported with **2 players**, only after the
   match had run **at least ~5 minutes** — distinct from the non-16:9 bug above,
   which is present from the very first handoff.

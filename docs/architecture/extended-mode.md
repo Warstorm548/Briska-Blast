@@ -93,16 +93,18 @@ Because each player renders only their own screen, the two ends don't share a
 coordinate frame. The handoff carries a **frame-independent canonical form** —
 the speed perpendicular to the crossed edge, the speed tangential to it, and the
 position along it `[0,1]` — which the receiver maps onto its own entry edge with
-the perpendicular component now pointing inward (speed is preserved). The packet
-also carries a send timestamp **in a server-synced time frame** (each client
+the perpendicular component now pointing inward (speed is preserved).
+
+**A ball always enters exactly at the edge, whatever the network delay** (game 0.38.1).
+It is never moved ahead to make up for travel time, so every player gets the full
+distance to react. The delay shows only as a short wait while the ball is between
+screens. Because a ball is only ever drawn on one screen, there is **no continuous
+ball-state stream and no reconciliation**.
+
+The packet also carries a send timestamp **in a server-synced time frame** (each client
 estimates its offset to the server clock via a `time_sync` probe on the session
-WebSocket — `client/src/net/ServerClock.cs`); the receiver **fast-forwards** the
-ball by the transit time so it doesn't visually lag at entry. Stamping both ends
-in the shared frame keeps that transit free of the two machines' wall-clock skew
-(which otherwise drifts apart and, after a while, drops the ball partway down the
-receiver's screen). Because a ball is only ever
-drawn on one screen, there is **no continuous ball-state stream and no
-reconciliation** — the only timing artifact is the handoff gap.
+WebSocket — `client/src/net/ServerClock.cs`). The receiver uses it only to log the
+delay, free of the two machines' wall-clock skew.
 
 ### Portal labels (game 0.36.0)
 

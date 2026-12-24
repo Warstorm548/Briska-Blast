@@ -218,6 +218,9 @@ When the ball leaves Player A's screen heading toward Player B — Player A send
 ## Ball Synchronization
 
 ### Dead Reckoning
+> Ball handoffs do **not** use this (game 0.38.1): a ball always enters at the portal
+> edge, whatever the delay. See [`extended-mode.md`](extended-mode.md).
+
 When a packet is delayed, clients don't freeze or wait. They continue simulating the ball forward using the last known state:
 
 ```
