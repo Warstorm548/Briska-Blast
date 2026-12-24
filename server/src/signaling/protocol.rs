@@ -242,8 +242,8 @@ pub enum ServerMsg {
     /// Reply to a `TimeSync` probe. Echoes the client's `client_send_ms` and
     /// carries the server's wall-clock time at reply (`server_ms`). The client
     /// estimates `offset = server_ms − (client_send_ms + recv_ms) / 2` so all
-    /// peers can stamp ball handoffs in a shared (server) time frame, making the
-    /// transit fast-forward immune to per-machine wall-clock skew.
+    /// peers can stamp ball handoffs in a shared (server) time frame. That lets
+    /// clients measure handoff delay without per-machine wall-clock skew.
     TimeSync { client_send_ms: i64, server_ms: i64 },
     /// Broadcast after an accepted `SendChat`. `from` is the server-attested
     /// sender id; `username` is their server-stored display name (empty when none

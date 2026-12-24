@@ -1,11 +1,42 @@
 # Investigation — ball enters displaced on a TURN/distant peer's screen
 
-> **Pick-up doc.** Active investigation, paused awaiting field logs. Read this
-> top-to-bottom to resume cold. Cross-refs: [`known-bugs.md`](known-bugs.md)
+> **Closed.** Fixed in game v0.38.1. The result is directly below; everything after it
+> is the July investigation, kept as history. Cross-refs: [`known-bugs.md`](known-bugs.md)
 > (entry "Ball enters displaced on a TURN-relayed / distant peer's screen"),
 > [`../architecture/extended-mode.md`](../architecture/extended-mode.md) §"Ball
 > travel (handoff)", and the two **resolved** ancestors of this bug (see
 > §Lineage).
+
+## Result (2026-12-24)
+
+**The July diagnosis below was not borne out.** The receiver's deliberate skip-ahead was
+the bug, and it hit both players about equally.
+
+Both players' logs for the same match (game 0.38.0, 2026-12-23, India ↔ US):
+
+| | US → India | India → US |
+|---|---|---|
+| Crossings | 133 | 113 |
+| Median delay (`raw`) | 140 ms | 141 ms |
+| Median entry point (`push`) | 9 % down | 9 % down |
+| Over 160 ms | 23 | 4 |
+| Worst delay | 968 ms (31 % down) | 1483 ms (31 % down) |
+
+- The July theory predicted one direction reading high and the other low. They match, so
+  clock bias does not explain the bug. This does **not** prove the clocks agree: uneven
+  real delays (say 100 and 181 ms) plus a 40 ms clock error would look the same.
+- **Fix:** the skip is removed, so a ball always enters at the edge with its speed and
+  angle unchanged.
+- **Plan B is not needed.** A 10–15 % cap would not have changed a 9 % entry, and entry
+  no longer depends on the clock, so any clock error can't move a ball.
+- The two worst delays look like lost packets being resent, but the logs can't confirm it.
+- The `IN transit` and `time_sync` log lines are now permanent. `IN transit` no longer
+  prints `used=` or `push=`.
+- **Still to do:** confirm with the India player on v0.38.1.
+- **Next step, if wanted:** "Send balls early for distant players" in
+  [`roadmap.md`](roadmap.md).
+
+---
 
 ## Status (2026-07-19)
 

@@ -9,13 +9,12 @@ namespace BriskaBlast.Net;
 /// <see cref="NowMs"/> back. Isolated (like <c>BallTransform</c> /
 /// <c>GameSimulation</c>) so the timing math is reviewable on its own.
 ///
-/// <para>Why it exists: the Extended-mode ball handoff fast-forwards an entering
-/// ball by its transit time. That transit was once measured as the difference of
-/// two <em>independent machine wall clocks</em> (sender vs receiver), so any skew
-/// between the PCs leaked straight into the ball's entry position — and grew as
-/// the clocks drifted, eventually flinging the ball partway down one player's
-/// screen. Stamping the handoff in server-frame time instead makes the skew term
-/// cancel: <c>transit</c> then reflects only real network delay.</para>
+/// <para>Why it exists: it lets two players' machines measure how long a ball
+/// handoff took to arrive. Comparing two <em>independent machine wall clocks</em>
+/// would mix the skew between the PCs into that delay, and the error would grow as
+/// they drift.
+/// Stamping in server-frame time makes the skew cancel. The delay is only logged;
+/// it does not affect where a ball enters the screen.</para>
 ///
 /// <para>Estimation is SNTP-style. For a probe sent at local time <c>T1</c>,
 /// answered with the server's <c>serverMs</c>, and received at local <c>T4</c>:

@@ -116,14 +116,10 @@ public partial class SignalingClient
                     long t1 = LongProp(root, "client_send_ms");
                     long t4 = (long)Time.GetTicksMsec();
                     long serverMs = LongProp(root, "server_ms");
-                    // TEMP diagnostic (fix/ball-handoff-entry-position): the entry
-                    // fast-forward trusts this offset, so a biased one flings
-                    // incoming balls inward. Log the RTT (a long/asymmetric path —
-                    // e.g. a distant player to a US/EU server — biases the SNTP
-                    // offset), THIS probe's raw sample, and how far it pulls from
-                    // the running estimate: a distant client's samples jump around
-                    // (big devFromEst), a close one's are tight. devFromEst is only
-                    // meaningful once synced. Remove once confirmed.
+                    // Log the RTT, THIS probe's raw offset sample, and how far it pulls
+                    // from the running estimate. Handoff delays in the log are only as
+                    // good as this offset: a jumpy devFromEst means a noisy clock.
+                    // devFromEst is only meaningful once synced.
                     long sampleOffset = serverMs - (t1 + (t4 - t1) / 2);
                     long prevEst = _clock.OffsetMs;
                     bool wasSynced = _clock.Synced;

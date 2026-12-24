@@ -34,10 +34,8 @@ public readonly struct BallHandoffPacket
     /// <summary>Position along the exit edge in [0, 1].</summary>
     public readonly float Along;
     /// <summary>Server-synced time (ms) when the sender emitted this — see
-    /// <c>ServerClock</c>. The receiver fast-forwards the entering ball by
-    /// <c>now − this</c> in that same shared frame, so the gap reflects real
-    /// network transit rather than the offset between two machines' wall
-    /// clocks.</summary>
+    /// <c>ServerClock</c>. The receiver logs <c>now − this</c> as the network delay;
+    /// it does not affect where the ball enters.</summary>
     public readonly long SentTimestampMs;
     /// <summary>The ball's kind, so a handed-off BallBT split ball stays a split ball
     /// on the peer's screen (texture, double score, vanish-on-goal).</summary>
