@@ -401,16 +401,29 @@ theme_override_font_sizes/font_size = 28
 unique_name_in_owner = true
 layout_mode = 2
 
-[node name="ShowPingRow" type="HBoxContainer" parent="TabContainer/Game/Rows"]
+[node name="ShowServerPingRow" type="HBoxContainer" parent="TabContainer/Game/Rows"]
 layout_mode = 2
 
-[node name="Label" type="Label" parent="TabContainer/Game/Rows/ShowPingRow"]
+[node name="Label" type="Label" parent="TabContainer/Game/Rows/ShowServerPingRow"]
 custom_minimum_size = Vector2(420, 0)
 layout_mode = 2
-text = "Show Ping"
+text = "Show Server Ping"
 theme_override_font_sizes/font_size = 28
 
-[node name="ShowPing" type="CheckBox" parent="TabContainer/Game/Rows/ShowPingRow"]
+[node name="ShowServerPing" type="CheckBox" parent="TabContainer/Game/Rows/ShowServerPingRow"]
+unique_name_in_owner = true
+layout_mode = 2
+
+[node name="ShowPeerPingRow" type="HBoxContainer" parent="TabContainer/Game/Rows"]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="TabContainer/Game/Rows/ShowPeerPingRow"]
+custom_minimum_size = Vector2(420, 0)
+layout_mode = 2
+text = "Show Peer Ping"
+theme_override_font_sizes/font_size = 28
+
+[node name="ShowPeerPing" type="CheckBox" parent="TabContainer/Game/Rows/ShowPeerPingRow"]
 unique_name_in_owner = true
 layout_mode = 2
 

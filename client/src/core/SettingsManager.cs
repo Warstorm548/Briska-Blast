@@ -13,6 +13,11 @@ public partial class SettingsManager : Node
     public const string Gameplay = "gameplay";
     public const string Accessibility = "accessibility";
 
+    // Gameplay keys read outside the settings menu, named here so the menu that
+    // writes them and the match that reads them cannot drift apart.
+    public const string ShowServerPing = "show_server_ping";
+    public const string ShowPeerPing = "show_peer_ping";
+
     private const string ConfigPath = "user://settings.cfg";
     private readonly ConfigFile _config = new();
 

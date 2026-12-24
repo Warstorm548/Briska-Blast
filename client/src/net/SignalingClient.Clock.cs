@@ -40,4 +40,28 @@ public partial class SignalingClient
     /// (the handoff fast-forward) should skip time-based correction until this is
     /// true rather than trust an unsynced, machine-local reading.</summary>
     public bool ClockSynced => _clock.Synced;
+
+    // A reading older than this is not shown: two probes in a row went unanswered.
+    private const ulong ServerPingStaleMsec = 30_000;
+    private int? _serverPingMs;
+    private ulong _serverPingAtMsec;
+
+    /// <summary>Latest round trip to the server in ms, or null with no recent
+    /// reading. A by-product of the clock probe above, which runs whether or not
+    /// anyone displays this — ball handoffs need it.</summary>
+    public int? ServerPingMs =>
+        _serverPingMs is { } ms && Time.GetTicksMsec() - _serverPingAtMsec <= ServerPingStaleMsec
+            ? ms
+            : null;
+
+    /// <summary>Keep a probe's round trip for display. Takes slow ones too, which
+    /// <see cref="ServerClock"/> discards: a bad connection is exactly what a
+    /// player is looking for here.</summary>
+    private void RecordServerPing(long rttMs)
+    {
+        if (rttMs < 0 || rttMs > int.MaxValue)
+            return;
+        _serverPingMs = (int)rttMs;
+        _serverPingAtMsec = Time.GetTicksMsec();
+    }
 }

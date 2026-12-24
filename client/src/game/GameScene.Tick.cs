@@ -17,6 +17,19 @@ public partial class GameScene
         "hotbar_slot_1", "hotbar_slot_2", "hotbar_slot_3", "hotbar_slot_4", "hotbar_slot_5",
     };
 
+    /// <summary>Send peer pings when due and repaint the readings. Does nothing with
+    /// both settings off. Display only: nothing in the simulation reads a ping.</summary>
+    private void TickPings()
+    {
+        if (!_showServerPing && !_showPeerPing)
+            return;
+        if (_showPeerPing)
+            _controller?.TickPings();
+        _leaderboard.SyncPings(_signaling?.ServerPingMs, PeerPingMs);
+    }
+
+    private int? PeerPingMs(string peerId) => _controller?.PeerPingMs(peerId);
+
     /// <summary>The match tick: step the simulation, poll input, and run the
     /// per-frame timers. Returns early and drives nothing once the match is over or
     /// while the flow is frozen for a rejoin, so those two states are the only
@@ -27,6 +40,10 @@ public partial class GameScene
         // accept no input — the last paint in OnGameOver stays on screen.
         if (_gameOver)
             return;
+
+        // Before the pause gate: a rejoin freeze is when players most want to see
+        // whether the connection is healthy.
+        TickPings();
 
         // Paused for a rejoiner: every screen freezes together (input, spawns,
         // sim, handoffs) until the resume countdown runs out.

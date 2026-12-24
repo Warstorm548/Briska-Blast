@@ -227,3 +227,11 @@ Grace windows remain consts (runtime config later).
 - **Source**: Flagged in review of PR #108 (in-match chat window) against `InGameChat`; skipped there because the isolated fix would introduce the misalignment described above.
 - **Trigger to start**: Players actually resize mid-match and complain, OR a windowed/borderless mode ships that makes resizing routine, OR the handoff normalization stops keying on arena height (which removes the constraint entirely).
 - **Related**: `client/src/game/GameScene.cs` (`_Ready` arena resolve), `client/src/ui/HotbarView.cs` (`HeightHFrac`, `SlotSizeHFrac`), `client/src/ui/chat/InGameChat.cs` (`ApplyHeight`, `PanelWidth`), [`extended-mode.md`](../architecture/extended-mode.md) (why the height is shared).
+
+### Use peer ping in ball traversal (game 0.38.0)
+
+- **What**: Use the measured ping between two players to improve ball handoffs for long-distance players. `PeerPingTracker` already holds a round trip per peer; today it is only displayed.
+- **Why deferred**: Showing ping came first, on purpose. Handoffs currently estimate transit from the server-synced clock.
+- **Trap**: Peer pings are only sent while **Show Peer Ping** is on, so gameplay use must send them regardless. The reading is a round trip (one way is roughly half) and includes some frame time at both ends.
+- **Trigger to start**: Work begins on the long-distance traversal math.
+- **Related**: `client/src/game/net/PeerPingTracker.cs`, `client/src/game/net/NetGameController.cs` (`TickPings`, `OnPeerData`), [`ball-handoff-entry-turn-bug.md`](ball-handoff-entry-turn-bug.md).

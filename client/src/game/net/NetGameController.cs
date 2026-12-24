@@ -31,6 +31,8 @@ public sealed class NetGameController : IDisposable
     // it dropped (OnPeerLost removes the live mapping above, losing it otherwise).
     private readonly Dictionary<string, Edge> _peerHomeEdge = new();
 
+    private readonly PeerPingTracker _pings = new();
+
     /// <summary>Bind the controller to the live match: snapshot the seat's portal
     /// edges, then subscribe to the peer transport and the signaling socket. Every
     /// subscription taken here is dropped again in <see cref="Dispose"/>.</summary>
@@ -95,6 +97,26 @@ public sealed class NetGameController : IDisposable
             Log.Warn("game.loot", $"DROPPED award item={item} peer={PeerName(peerId)} — channel not open (item lost)");
     }
 
+    /// <summary>Ping every live peer when a round is due. Call each frame while peer
+    /// ping is wanted. Answering other players' pings does not depend on this — see
+    /// <see cref="OnPeerData"/>.</summary>
+    public void TickPings()
+    {
+        ulong now = Time.GetTicksMsec();
+        if (!_pings.TryStartRound(now))
+            return;
+        foreach (var peerId in _peerToEdge.Keys)
+        {
+            int seq = _pings.NextSeq();
+            // A closed channel sends nothing, so there is no reply to wait for.
+            if (_transport.Send(peerId, GamePacket.WritePing(seq)))
+                _pings.OnSent(peerId, seq, now);
+        }
+    }
+
+    /// <summary>Latest round trip to a peer in ms, or null with no recent reading.</summary>
+    public int? PeerPingMs(string peerId) => _pings.PingMs(peerId, Time.GetTicksMsec());
+
     /// <summary>A peer awarded us a loot item we earned on their screen. Raised only
     /// for a well-formed frame from a still-mapped peer; <c>GameScene</c> puts it in
     /// the hotbar (which enforces our own stack cap) and refreshes the bar.</summary>
@@ -117,14 +139,28 @@ public sealed class NetGameController : IDisposable
     private static string PeerName(string peerId) =>
         SessionContext.Instance?.DisplayNameFor(peerId) ?? peerId;
 
-    /// <summary>A packet arrived from a peer. Ball handoffs and loot awards are
-    /// carried; anything from a peer with no live edge mapping is discarded rather
-    /// than guessed at — that peer has already dropped, so a ball has nowhere to
-    /// enter and an award has no live sender to have come from.</summary>
+    /// <summary>A packet arrived from a peer: a ping, a ball handoff or a loot
+    /// award. Pings are always answered. A handoff or award from a peer with no live
+    /// edge mapping is discarded rather than guessed at — that peer has already
+    /// dropped, so a ball has nowhere to enter and an award has no live sender to
+    /// have come from.</summary>
     private void OnPeerData(string peerId, byte[] data)
     {
-        // A loot award earned on the sender's screen. Checked first because it is
-        // the cheaper parse, and because TryReadBallHandoff would reject it anyway.
+        // Answered whatever this player's own ping setting is: the reading belongs
+        // to the sender, who would otherwise see no ping for us.
+        if (GamePacket.TryReadPing(data, out int pingSeq))
+        {
+            _transport.Send(peerId, GamePacket.WritePong(pingSeq));
+            return;
+        }
+        if (GamePacket.TryReadPong(data, out int pongSeq))
+        {
+            _pings.OnReply(peerId, pongSeq, Time.GetTicksMsec());
+            return;
+        }
+
+        // A loot award earned on the sender's screen. Checked before handoffs because
+        // it is the cheaper parse, and because TryReadBallHandoff would reject it anyway.
         if (GamePacket.TryReadItemAward(data, out var awarded))
         {
             if (!_peerToEdge.ContainsKey(peerId))
@@ -213,6 +249,7 @@ public sealed class NetGameController : IDisposable
             Log.Info("session", $"peer={PeerName(peerId)} lost — edge {edge} → wall");
             _state.Edges[edge] = EdgeTarget.Wall;
             _peerToEdge.Remove(peerId);
+            _pings.Forget(peerId);
         }
     }
 

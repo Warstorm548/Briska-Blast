@@ -32,6 +32,7 @@ public partial class SignalingClient
             return;
         }
         _reconnecting = true;
+        _serverPingMs = null; // measured on a connection that no longer exists
         _reconnectStartMsec = Time.GetTicksMsec();
         _nextAttemptMsec = 0; // first retry on the next tick
         Log.Info("net.signaling", $"connection lost (code {code}) — reconnecting…");
