@@ -236,7 +236,15 @@ Ball packet:
     timestamp: (when sent)
     from_player: A
     to_player: B
+
+Ping / Pong (game 0.38.0):
+    seq: (matches a reply to its ping)
 ```
+
+A client pings each peer every 5 seconds while **Show Peer Ping** is on, and always answers
+a ping whatever its own setting. The send time stays with the sender
+(`client/src/game/net/PeerPingTracker.cs`). Server ping has no packet of its own: it is the
+round trip of the `time_sync` clock probe, which runs every 12 seconds regardless.
 
 ### Reconciliation (Smooth Correction)
 When a correction packet arrives and predicted position differs from actual:

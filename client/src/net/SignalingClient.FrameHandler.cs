@@ -128,6 +128,7 @@ public partial class SignalingClient
                     long prevEst = _clock.OffsetMs;
                     bool wasSynced = _clock.Synced;
                     _clock.AddSample(t1, serverMs, t4);
+                    RecordServerPing(t4 - t1);
                     Log.Info("net.clock",
                         $"time_sync rtt={t4 - t1}ms sample={sampleOffset}ms " +
                         $"devFromEst={(wasSynced ? sampleOffset - prevEst : 0)}ms " +

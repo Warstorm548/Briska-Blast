@@ -101,7 +101,8 @@ public partial class SettingsMenu : Control
     private Label _uiVolValue = null!;
     private OptionButton _outputDevice = null!;
     private CheckBox _showFps = null!;
-    private CheckBox _showPing = null!;
+    private CheckBox _showServerPing = null!;
+    private CheckBox _showPeerPing = null!;
     private HSlider _hudScale = null!;
     private Label _hudScaleValue = null!;
     private OptionButton _textSize = null!;
@@ -139,7 +140,8 @@ public partial class SettingsMenu : Control
         _uiVolValue = GetNode<Label>("%UIVolValue");
         _outputDevice = GetNode<OptionButton>("%OutputDevice");
         _showFps = GetNode<CheckBox>("%ShowFps");
-        _showPing = GetNode<CheckBox>("%ShowPing");
+        _showServerPing = GetNode<CheckBox>("%ShowServerPing");
+        _showPeerPing = GetNode<CheckBox>("%ShowPeerPing");
         _hudScale = GetNode<HSlider>("%HudScale");
         _hudScaleValue = GetNode<Label>("%HudScaleValue");
         _textSize = GetNode<OptionButton>("%TextSize");
@@ -200,7 +202,8 @@ public partial class SettingsMenu : Control
         SelectOutputDevice(s.GetString(SettingsManager.Audio, "output_device", "Default"));
 
         _showFps.ButtonPressed = s.GetBool(SettingsManager.Gameplay, "show_fps", false);
-        _showPing.ButtonPressed = s.GetBool(SettingsManager.Gameplay, "show_ping", false);
+        _showServerPing.ButtonPressed = s.GetBool(SettingsManager.Gameplay, SettingsManager.ShowServerPing, false);
+        _showPeerPing.ButtonPressed = s.GetBool(SettingsManager.Gameplay, SettingsManager.ShowPeerPing, false);
         _hudScale.Value = s.GetFloat(SettingsManager.Gameplay, "hud_scale", 1.0f);
         SelectByKey(_textSize, TextSizes, s.GetString(SettingsManager.Accessibility, "text_size", "medium"));
     }
@@ -264,7 +267,8 @@ public partial class SettingsMenu : Control
         s.Set(SettingsManager.Audio, "output_device", deviceName);
 
         s.Set(SettingsManager.Gameplay, "show_fps", _showFps.ButtonPressed);
-        s.Set(SettingsManager.Gameplay, "show_ping", _showPing.ButtonPressed);
+        s.Set(SettingsManager.Gameplay, SettingsManager.ShowServerPing, _showServerPing.ButtonPressed);
+        s.Set(SettingsManager.Gameplay, SettingsManager.ShowPeerPing, _showPeerPing.ButtonPressed);
         s.Set(SettingsManager.Gameplay, "hud_scale", (float)_hudScale.Value);
         s.Set(SettingsManager.Accessibility, "text_size", TextSizes[_textSize.Selected].Key);
 

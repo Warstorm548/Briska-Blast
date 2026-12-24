@@ -67,6 +67,8 @@ public partial class GameScene : Node2D
     // the strip, still below the reconnect overlay (100) and the menus (200).
     private const int LeaderboardLayer = 70;
     private LeaderboardView _leaderboard = null!;
+    private bool _showServerPing;
+    private bool _showPeerPing;
 
     // Chat holds the keyboard. Every input read below is polled from the device,
     // and polling ignores GUI focus entirely — without this latch, typing "1"-"5"
@@ -159,9 +161,20 @@ public partial class GameScene : Node2D
         _chat.Bind(MatchFlow.Instance.Chat);
         _chat.FocusChanged += OnChatFocusChanged;
 
+        // Read once: Settings only opens from the main menu, so neither can change
+        // during a match.
+        var settings = SettingsManager.Instance;
+        _showServerPing = settings.GetBool(SettingsManager.Gameplay, SettingsManager.ShowServerPing, false);
+        _showPeerPing = settings.GetBool(SettingsManager.Gameplay, SettingsManager.ShowPeerPing, false);
+
         // The leaderboard owns the top-left corner; the session code moved right to
         // make room for it (see BuildOverlay).
-        _leaderboard = new LeaderboardView { Layer = LeaderboardLayer };
+        _leaderboard = new LeaderboardView
+        {
+            Layer = LeaderboardLayer,
+            ShowServerPing = _showServerPing,
+            ShowPeerPing = _showPeerPing,
+        };
         AddChild(_leaderboard);
 
         BuildOverlay();

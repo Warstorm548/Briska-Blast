@@ -57,6 +57,27 @@ public partial class LeaderboardView : CanvasLayer
 
     private static readonly Color NameColor = new(0.93f, 0.96f, 1f);
 
+    /// <summary>Width of the optional ping column. Added to the panel rather than
+    /// taken from the username.</summary>
+    private const float PingWidthHFrac = 120f / 1440f;
+
+    // Ping bands, in ms: good below the first, poor above the second.
+    private const int PingFairMs = 80;
+    private const int PingPoorMs = 150;
+    private static readonly Color PingGood = new(0.35f, 0.95f, 0.45f);
+    private static readonly Color PingFair = new(1f, 0.85f, 0.25f);
+    private static readonly Color PingPoor = new(1f, 0.35f, 0.35f);
+    private static readonly Color PingNone = new(0.6f, 0.65f, 0.7f);
+    private const string PingNoneText = "-- ms";
+
+    /// <summary>Show the server ping line above the rows. Set before the board
+    /// enters the tree: the layout is built once.</summary>
+    public bool ShowServerPing { get; init; }
+
+    /// <summary>Show each other player's ping on their row. Set before the board
+    /// enters the tree, like <see cref="ShowServerPing"/>.</summary>
+    public bool ShowPeerPing { get; init; }
+
     private Panel _panel = null!;
 
     // Row nodes and the labels inside them, parallel arrays keyed by build order.
@@ -68,6 +89,12 @@ public partial class LeaderboardView : CanvasLayer
     private readonly List<Label> _rankLabels = new();
     private readonly List<Label> _scoreLabels = new();
     private readonly List<int> _shownScores = new();
+    // Null where a row has no ping: the local player, or the column is off.
+    private readonly List<Label?> _pingLabels = new();
+    private readonly List<int?> _shownPings = new();
+
+    private Label? _serverPingLabel;
+    private int? _shownServerPing;
 
     /// <summary>Current top-to-bottom ranking, as ids. Compared against a freshly
     /// computed one to decide whether anything actually needs to move.</summary>
@@ -82,6 +109,8 @@ public partial class LeaderboardView : CanvasLayer
 
     private float _rowHeight;
     private float _padding;
+    private float _headerHeight;
+    private float _pingWidth;
 
 #if DEV_TOOLS
     /// <summary>The live board, so a dev command can reach it. Dev-only: this adds
@@ -130,8 +159,46 @@ public partial class LeaderboardView : CanvasLayer
         _panel.AddThemeStyleboxOverride("panel", PanelStyle());
         AddChild(_panel);
 
+        _pingWidth = ShowPeerPing ? PingWidthHFrac * vpY : 0f;
+        if (ShowServerPing)
+            BuildServerPingHeader();
+
         BuildRows(Roster(null));
     }
+
+    /// <summary>The server ping line and the divider under it. Built once: unlike
+    /// the rows, it does not depend on who is playing.</summary>
+    private void BuildServerPingHeader()
+    {
+        _headerHeight = _rowHeight + _padding;
+        int fontSize = Mathf.RoundToInt(FontHFrac * GetViewportSize().Y);
+        var size = new Vector2(PanelWidth() - _padding * 2, _rowHeight);
+        var origin = new Vector2(_padding, _padding);
+
+        var title = MakeLabel("Server Ping", fontSize, NameColor, HorizontalAlignment.Left);
+        title.Position = origin;
+        title.Size = size;
+        _panel.AddChild(title);
+
+        _serverPingLabel = MakeLabel(PingNoneText, fontSize, PingNone, HorizontalAlignment.Right);
+        _serverPingLabel.Position = origin;
+        _serverPingLabel.Size = size;
+        _panel.AddChild(_serverPingLabel);
+
+        _panel.AddChild(new ColorRect
+        {
+            Color = new Color(NeonBlue, 0.5f),
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Position = new Vector2(_padding, _padding + _rowHeight + _padding * 0.5f),
+            Size = new Vector2(size.X, 2f),
+        });
+    }
+
+    private float PanelWidth() => PanelWidthHFrac * GetViewportSize().Y + _pingWidth;
+
+    /// <summary>Resting height of a rank's row. The one place this is worked out, so
+    /// building and re-ranking agree about the header above the rows.</summary>
+    private float RowY(int rank) => _padding + _headerHeight + rank * _rowHeight;
 
     /// <summary>
     /// Repaint from the model. Scores are restated on every call so a point shows
@@ -158,6 +225,47 @@ public partial class LeaderboardView : CanvasLayer
         }
 
         Apply(state);
+    }
+
+    /// <summary>Repaint the pings. Separate from <see cref="SyncFrom"/> because pings
+    /// stay live while the match is paused and the scores do not move. Null means no
+    /// reading.</summary>
+    public void SyncPings(int? serverMs, Func<string, int?> peerMs)
+    {
+        if (_serverPingLabel != null && serverMs != _shownServerPing)
+        {
+            _shownServerPing = serverMs;
+            PaintPing(_serverPingLabel, serverMs);
+        }
+
+#if DEV_TOOLS
+        if (DemoActive)
+            peerMs = DemoPing;
+#endif
+        for (int i = 0; i < _rowIds.Count; i++)
+        {
+            if (_pingLabels[i] is not { } label)
+                continue;
+            int? ms = peerMs(_rowIds[i]);
+            if (ms == _shownPings[i])
+                continue;
+            _shownPings[i] = ms;
+            PaintPing(label, ms);
+        }
+    }
+
+    /// <summary>Write one reading. Only the number is coloured; it has a label of its
+    /// own, so the username beside it is never affected.</summary>
+    private static void PaintPing(Label label, int? ms)
+    {
+        label.Text = ms is { } value ? $"{value} ms" : PingNoneText;
+        label.AddThemeColorOverride("font_color", ms switch
+        {
+            null => PingNone,
+            < PingFairMs => PingGood,
+            <= PingPoorMs => PingFair,
+            _ => PingPoor,
+        });
     }
 
     /// <summary>Restate the scores and, once the beat has come round, the order.
@@ -239,7 +347,7 @@ public partial class LeaderboardView : CanvasLayer
         for (int rank = 0; rank < _order.Count; rank++)
         {
             var row = _rows[IndexOf(_order[rank])];
-            float targetY = _padding + rank * _rowHeight;
+            float targetY = RowY(rank);
             if (!Mathf.IsEqualApprox(row.Position.Y, targetY))
                 _tween.TweenProperty(row, "position:y", targetY, SwapSeconds);
         }
@@ -321,13 +429,15 @@ public partial class LeaderboardView : CanvasLayer
         _rankLabels.Clear();
         _scoreLabels.Clear();
         _shownScores.Clear();
+        _pingLabels.Clear();
+        _shownPings.Clear();
         _order.Clear();
 
         float vpY = GetViewportSize().Y;
-        float width = PanelWidthHFrac * vpY;
+        float width = PanelWidth();
         int fontSize = Mathf.RoundToInt(FontHFrac * vpY);
 
-        _panel.Size = new Vector2(width, _padding * 2 + roster.Count * _rowHeight);
+        _panel.Size = new Vector2(width, RowY(roster.Count) + _padding);
 
         float rowWidth = width - _padding * 2;
         float rankWidth = _rowHeight * 1.2f;
@@ -341,7 +451,7 @@ public partial class LeaderboardView : CanvasLayer
             var row = new Control
             {
                 MouseFilter = Control.MouseFilterEnum.Ignore,
-                Position = new Vector2(_padding, _padding + i * _rowHeight),
+                Position = new Vector2(_padding, RowY(i)),
                 Size = new Vector2(rowWidth, _rowHeight),
             };
             _panel.AddChild(row);
@@ -354,11 +464,21 @@ public partial class LeaderboardView : CanvasLayer
             string display = nameOf?.Invoke(pid) ?? ctx?.DisplayNameFor(pid) ?? pid;
             var name = MakeLabel(display, fontSize, NameColor, HorizontalAlignment.Left);
             name.Position = new Vector2(rankWidth, 0);
-            name.Size = new Vector2(rowWidth - rankWidth - scoreWidth, _rowHeight);
+            name.Size = new Vector2(rowWidth - rankWidth - _pingWidth - scoreWidth, _rowHeight);
             // A long username is clipped rather than allowed to shove the score off
             // the panel; the 20-char cap makes this a corner case, not the norm.
             name.ClipText = true;
             row.AddChild(name);
+
+            // No ping on our own row: there is no connection to ourselves.
+            Label? ping = null;
+            if (ShowPeerPing && pid != ctx?.PlayerId)
+            {
+                ping = MakeLabel(PingNoneText, fontSize, PingNone, HorizontalAlignment.Right);
+                ping.Position = new Vector2(rowWidth - scoreWidth - _pingWidth, 0);
+                ping.Size = new Vector2(_pingWidth, _rowHeight);
+                row.AddChild(ping);
+            }
 
             var score = MakeLabel("0", fontSize, NeonBlue, HorizontalAlignment.Right);
             score.Position = new Vector2(rowWidth - scoreWidth, 0);
@@ -370,6 +490,8 @@ public partial class LeaderboardView : CanvasLayer
             _rankLabels.Add(rank);
             _scoreLabels.Add(score);
             _shownScores.Add(0);
+            _pingLabels.Add(ping);
+            _shownPings.Add(null);
             _order.Add(pid);
         }
     }
@@ -445,6 +567,15 @@ public partial class LeaderboardView : CanvasLayer
         BuildRows(ids, pid => pid);
         _demoState.ApplyScores(_demoTally);
         _nextDemoScoreMsec = Time.GetTicksMsec() + DemoScoreIntervalMsec;
+    }
+
+    // One per demo player: every colour band, both its edges, and a missing reading.
+    private static readonly int?[] DemoPings = { 24, 79, 80, 150, 151, null, 420, 1203 };
+
+    private static int? DemoPing(string pid)
+    {
+        int i = Array.IndexOf(DemoNames, pid);
+        return i >= 0 ? DemoPings[i] : null;
     }
 
     /// <summary>Drive the demo board: every <c>DemoScoreIntervalMsec</c>, award a

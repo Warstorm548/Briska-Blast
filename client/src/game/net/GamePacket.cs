@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.IO;
 using System.Text;
 
@@ -9,6 +10,8 @@ public enum GameMsg : byte
 {
     BallHandoff = 1,
     ItemAward = 2,
+    Ping = 3,
+    Pong = 4,
 }
 
 /// <summary>
@@ -154,6 +157,39 @@ public static class GamePacket
         {
             return false;
         }
+    }
+
+    /// <summary>A latency probe. The receiver answers with <see cref="WritePong"/>
+    /// carrying the same <paramref name="seq"/>. Clients that predate it ignore the
+    /// unknown discriminator, so the sender simply gets no reading.</summary>
+    public static byte[] WritePing(int seq) => WriteSeq(GameMsg.Ping, seq);
+
+    /// <summary>The answer to a <see cref="WritePing"/> probe.</summary>
+    public static byte[] WritePong(int seq) => WriteSeq(GameMsg.Pong, seq);
+
+    /// <summary>True, with the probe's sequence number, for a well-formed Ping.</summary>
+    public static bool TryReadPing(byte[] data, out int seq) => TryReadSeq(data, GameMsg.Ping, out seq);
+
+    /// <summary>True, with the echoed sequence number, for a well-formed Pong.</summary>
+    public static bool TryReadPong(byte[] data, out int seq) => TryReadSeq(data, GameMsg.Pong, out seq);
+
+    private const int SeqPacketLength = 1 + sizeof(int);
+
+    private static byte[] WriteSeq(GameMsg msg, int seq)
+    {
+        var data = new byte[SeqPacketLength];
+        data[0] = (byte)msg;
+        BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(1), seq);
+        return data;
+    }
+
+    private static bool TryReadSeq(byte[] data, GameMsg msg, out int seq)
+    {
+        seq = 0;
+        if (data is null || data.Length < SeqPacketLength || data[0] != (byte)msg)
+            return false;
+        seq = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(1));
+        return true;
     }
 
     // Length-prefixed UTF-8, byte length. Player IDs are short — well under 255.

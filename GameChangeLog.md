@@ -9,6 +9,27 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.38.0] — 2026-12-23
+
+**See your ping during a match.** Settings → Game has two new checkboxes, both off to
+start with. A change applies from your next match.
+
+### Added
+
+- **Show Server Ping**: your ping to the game server, at the top of the leaderboard.
+  Updates every 12 seconds.
+- **Show Peer Ping**: your ping to each other player, on their leaderboard row. Updates
+  every 5 seconds.
+- The number is green under 80 ms, yellow from 80 to 150 and red above that. `-- ms` means
+  there is no reading, for example because that player is reconnecting or is on an older
+  version of the game.
+
+### Removed
+
+- The old **Show Ping** checkbox, which did nothing.
+
+---
+
 ## [0.37.0] — 2026-12-23
 
 **Moved the game to .NET 10.** No gameplay change. The game ships its own copy of .NET,
