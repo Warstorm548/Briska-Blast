@@ -36,16 +36,17 @@ Two independent `TcpListener` instances run inside the same process and share `A
 - `api/` — HTTP route handlers (game listener only)
   - `register.rs` — `POST /register` — player identity issuance; reuses prior creds when valid, else allocates the lowest freed id from `player:freelist` (`ZPOPMIN`) or increments `player:counter`
   - `host.rs` — `POST /host` — session creation; validates `gamemode` (typed) and `player_count` against the gamemode's bounds before allocating a session code
-  - `join.rs` — `POST /join` — atomic Redis-Lua append into the joiners list; rejects full sessions with `SessionFull`, host with `cannot_join_own_session`, duplicate joiner with `already_joined`
+  - `join.rs` — `POST /join` — atomic Redis-Lua append into the joiners list; rejects full sessions with `SessionFull`, host with `cannot_join_own_session`; joining a lobby you are already in succeeds
   - `session.rs` — `GET /session/{code}` and `DELETE /session/{code}`
+  - `seats.rs` — `POST /session/{code}/seat` and the shared Lua slot rules (`SEATS_LUA`) used by join, lobby leave, slot change and start
   - `start.rs` — `POST /session/{code}/start` — transitions Waiting → Starting; preconditions: caller is host, status is Waiting, current count ≥ gamemode min, every member has a live WS in `SignalHub`; broadcasts `start_signaling` to the lobby
 - `signaling/` — WebSocket signaling for WebRTC peer setup
   - `mod.rs` — `SignalHub` in-process registry of rooms (`code → player_id → mpsc::UnboundedSender<ServerMsg>`). `tokio::sync::RwLock` for concurrent broadcasts. Eager empty-room cleanup. Not Redis-backed: signaling state is ephemeral per-process
   - `protocol.rs` — `ClientMsg` (incoming) and `ServerMsg` (outgoing) JSON-tagged enums. Server attests `from` on relayed frames based on the authenticated WS connection — clients cannot forge a `from`
-  - `ws.rs` — `GET /ws/session/{code}` upgrade handler. 5s identify-frame deadline, token + membership validation, `tokio::select!` pump loop, host-disconnect-during-Waiting tears the session down
+  - `ws.rs` — `GET /ws/session/{code}` upgrade handler. 5s identify-frame deadline, token + membership validation, `tokio::select!` pump loop, a lobby exit frees the slot and promotes the lowest slot if the host left
 - `testharness/` — same-origin HTML/JS WebRTC test harness at `GET /test/webrtc`, gated by `ENABLE_TEST_HARNESS=true` env var. Off by default. Vanilla JS, no build step
 - `middleware/` — Tower middleware
-  - `version.rs` — `X-Launcher-Version` and `X-Game-Version` enforcement (HTTP 426) on `/host`, `/join`, `/session/{code}/start`
+  - `version.rs` — `X-Launcher-Version` and `X-Game-Version` enforcement (HTTP 426) on `/host`, `/join`, `/session/{code}/start`, `/session/{code}/host`, `/session/{code}/seat`
 - `admin/` — password-protected web admin panel (admin listener only)
   - `auth.rs` — login, logout, bcrypt session handling
   - `dashboard.rs` — dashboard display, config update handlers, and all update system handlers (check, apply, schedule, cancel, settings, rollback)

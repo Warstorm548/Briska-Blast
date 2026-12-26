@@ -369,6 +369,29 @@ resurfaces unintentionally later.
 
 ---
 
+## ✅ Server forgets a promoted host
+
+- **Status:** ✅ resolved 2026-12-25 (server v0.38.0).
+- **Affects:** server ≤ v0.37.0, after any host change.
+- **Symptom:** after "Promote to Host", the old host leaving closed the lobby. In a match,
+  the new host dropping was treated as an ordinary player, so nobody was promoted.
+- **Cause:** each connection remembered who was host when it opened. The host is now read
+  from the session at the moment someone leaves (`leave_lobby`).
+
+## ✅ Cancelling a session strands the other players
+
+- **Status:** ✅ resolved 2026-12-25 (server v0.38.0).
+- **Symptom:** the host pressed Cancel Session and everyone else stayed in a dead lobby.
+- **Cause:** `DELETE /session/{code}` never notified the room. It now sends
+  `session_ended { reason: "host_closed" }`.
+
+## A frozen or unplugged player can linger in the lobby
+
+- **Status:** open.
+- **Symptom:** a player whose PC froze or whose cable was pulled still shows in the lobby,
+  holding their slot, until the server sees the connection close. They can rejoin meanwhile.
+- **Fix idea:** treat a connection with no `time_sync` for a while as dropped.
+
 ## Extended-mode portals don't match the seating diagram
 
 - **Status:** ✅ resolved 2026-06-19 (game v0.14.1); seating basis refined to
@@ -379,7 +402,8 @@ resurfaces unintentionally later.
   server's frozen `seat_order` roster (`[host, …joiners]` in join order; P1 = the
   player who created the lobby), snapshotted at `/start` and delivered via
   `start_signaling`/the `Identified` frame; v0.14.1 originally used a `player_id`
-  sort. The seating is read once in `_Ready` at Start and **frozen** for the match,
+  sort. Since server v0.38.0 the order is the lobby slots the host arranged, not join
+  order. The seating is read once in `_Ready` at Start and **frozen** for the match,
   so a mid-game host promotion never re-seats anyone (`OnHostChangedInGame` updates
   the host notion only — it does not re-run `BuildEdges`), a dropped peer still
   heals back to its **same** edge (`NetGameController._peerHomeEdge`), and a
