@@ -8,11 +8,12 @@ namespace BriskaBlast.Net;
 /// main thread, so handlers may touch the scene tree directly.</summary>
 public partial class SignalingClient
 {
-    /// <summary>Identify accepted. Carries (hostPlayerId, peers, seatOrder,
+    /// <summary>Identify accepted. Carries (hostPlayerId, peers, seats, seatOrder,
     /// selfIsHost, usernames, iceServers). <c>peers</c> excludes self (WebRTC mesh
-    /// targets); <c>seatOrder</c> is the frozen, self-inclusive Extended-mode
-    /// seating roster ([host, …joiners] in join order, empty until the match has
-    /// started) used to lay out portals. <c>usernames</c> maps player_id → display
+    /// targets); <c>seats</c> is the live lobby slot map (see
+    /// <see cref="SeatsChanged"/>); <c>seatOrder</c> is the frozen, self-inclusive
+    /// Extended-mode seating roster (index 0 = P1, "" for an empty slot; empty
+    /// until the match has started) used to lay out portals. <c>usernames</c> maps player_id → display
     /// name for the ids in this frame (host + self + peers); ids with no server
     /// username are absent, so consumers fall back to <c>Player &lt;id&gt;</c>.
     /// <c>iceServers</c> is only populated on a mid-game identify (the server
@@ -20,20 +21,25 @@ public partial class SignalingClient
     /// re-mesh); empty in the lobby, on old servers, and when TURN is off — feed
     /// it to <see cref="WebRtcMeshTransport.SetIceServers"/> before
     /// connecting.</summary>
-    public event Action<string, string[], string[], bool, Dictionary<string, string>, IceServerDto[]>? Identified;
+    public event Action<string, string[], Dictionary<string, int>, string[], bool, Dictionary<string, string>, IceServerDto[]>? Identified;
     /// <summary>A peer completed identify. Carries (playerId, username); username
     /// is empty when none is on file.</summary>
     public event Action<string, string>? PeerJoined;
     public event Action<string, string>? PeerLeft;
+    /// <summary>The lobby's slots changed. Carries the full player_id → slot
+    /// (1 = P1 … 4 = P4) map. Overwrite, don't merge.</summary>
+    public event Action<Dictionary<string, int>>? SeatsChanged;
     public event Action<string>? HostChanged;
     /// <summary>Match starting. Carries (gamemode, winCondition, spawnSettings,
-    /// lootSettings, playerCount, peers, iceServers). <c>winCondition</c>,
+    /// lootSettings, playerCount, peers, seatOrder, iceServers). <c>peers</c> is who to
+    /// connect to; <c>seatOrder</c> is the frozen slots (index 0 = P1, "" for an empty
+    /// one; empty array on a server predating slots). <c>winCondition</c>,
     /// <c>spawnSettings</c> and <c>lootSettings</c> are the host-chosen rules every
     /// client applies. <c>iceServers</c> is the match's server-minted STUN+TURN list
     /// (empty on old servers or when TURN is off — the transport then keeps its
     /// STUN-only fallback); feed it to
     /// <see cref="WebRtcMeshTransport.SetIceServers"/> before connecting.</summary>
-    public event Action<string, WinConditionDto, SpawnSettingsDto, LootSettingsDto, int, string[], IceServerDto[]>? StartSignaling;
+    public event Action<string, WinConditionDto, SpawnSettingsDto, LootSettingsDto, int, string[], string[], IceServerDto[]>? StartSignaling;
     public event Action<string>? SessionEnded;
     public event Action<string>? Kicked;
     /// <summary>Authoritative per-session score tally (player_id → points)

@@ -33,12 +33,14 @@ public partial class MatchFlow
 
         var ctx = SessionContext.Instance;
         var code = ctx.SessionCode;
+        int seatsRevision = _seatsRevision;
         var result = await ctx.Api.GetSessionAsync(code);
         // Not on the main thread here — marshal back before touching state.
-        Callable.From(() => OnLobbyPollResult(result, code)).CallDeferred();
+        Callable.From(() => OnLobbyPollResult(result, code, seatsRevision)).CallDeferred();
     }
 
-    private void OnLobbyPollResult(ApiResult<SessionPollResponse> result, string code)
+    private void OnLobbyPollResult(ApiResult<SessionPollResponse> result, string code,
+        int seatsRevision)
     {
         _lobbyPollInFlight = false;
         // Only act if we're still in the same lobby the poll was sent from.
@@ -47,7 +49,15 @@ public partial class MatchFlow
         if (!result.Ok || result.Value is not { } info)
             return;
         if (info.Status is not ("starting" or "active"))
+        {
+            // Heal a missed seats_changed, unless one arrived while we asked.
+            if (info.Seats is { Count: > 0 } seats && seatsRevision == _seatsRevision)
+            {
+                SessionContext.Instance.SetSeats(seats);
+                RosterChanged?.Invoke();
+            }
             return;
+        }
 
         RecoverMissedStart(info);
     }

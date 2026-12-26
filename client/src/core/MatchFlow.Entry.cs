@@ -73,8 +73,8 @@ public partial class MatchFlow
     /// <summary>THE teardown: close and free the live net, clear the session,
     /// return to Idle and the main menu. <paramref name="sendLeaveFrame"/> sends
     /// a voluntary <c>leave</c> (frees the lobby slot immediately); false is a
-    /// plain close — the server treats it as a transient drop and holds the slot
-    /// for the reconnect grace, which mid-match exits rely on.</summary>
+    /// plain close — mid-match the server treats it as a transient drop and holds
+    /// the slot for the reconnect grace, which mid-match exits rely on.</summary>
     public void LeaveSession(bool sendLeaveFrame)
     {
         if (State == MatchFlowState.Idle)

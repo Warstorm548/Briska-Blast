@@ -213,7 +213,8 @@ public sealed record SessionPollResponse(
     LootSettingsDto LootSettings,
     int PlayerCount,
     int CurrentPlayerCount,
-    List<string> JoinerPlayerIds);
+    List<string> JoinerPlayerIds,
+    Dictionary<string, int>? Seats = null);
 
 public sealed record StartSessionRequest(string PlayerId, string SecretToken);
 
@@ -223,6 +224,14 @@ public sealed record TransferHostRequest(
     string PlayerId,
     string SecretToken,
     string NewHostPlayerId);
+
+/// <summary>Host moves a player to a lobby slot (1 = P1 … 4 = P4); a taken slot
+/// swaps the two players.</summary>
+public sealed record SetSeatRequest(
+    string PlayerId,
+    string SecretToken,
+    string TargetPlayerId,
+    int Seat);
 
 // ---- Result wrapper ----
 

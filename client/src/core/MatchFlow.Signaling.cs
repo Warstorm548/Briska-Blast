@@ -19,6 +19,7 @@ public partial class MatchFlow
         s.Identified += OnIdentified;
         s.PeerJoined += OnPeerJoined;
         s.PeerLeft += OnPeerLeft;
+        s.SeatsChanged += OnSeatsChanged;
         s.HostChanged += OnHostChanged;
         s.StartSignaling += OnStartSignaling;
         s.SessionEnded += OnSessionEnded;
@@ -55,6 +56,7 @@ public partial class MatchFlow
             s.Identified -= OnIdentified;
             s.PeerJoined -= OnPeerJoined;
             s.PeerLeft -= OnPeerLeft;
+            s.SeatsChanged -= OnSeatsChanged;
             s.HostChanged -= OnHostChanged;
             s.StartSignaling -= OnStartSignaling;
             s.SessionEnded -= OnSessionEnded;

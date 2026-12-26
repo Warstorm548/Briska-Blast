@@ -16,7 +16,9 @@ public partial class MatchFlow
         // GameOver frame; the end screen owns navigation, so this one is expected.
         if (State == MatchFlowState.PostMatch || State == MatchFlowState.Idle)
             return;
-        FailFlow($"Session ended ({reason}).");
+        FailFlow(reason == "host_closed"
+            ? "The host closed the session."
+            : $"Session ended ({reason}).");
     }
 
     private void OnKicked(string reason) => FailFlow($"Removed from session ({reason}).");
@@ -25,16 +27,55 @@ public partial class MatchFlow
     {
         if (State == MatchFlowState.Idle || State == MatchFlowState.PostMatch)
             return;
+        // Dropping out of a lobby frees our place at once, so by the time the
+        // socket re-dials we are no longer a member. Join again instead.
+        if (code == 4403 && State == MatchFlowState.InLobby)
+        {
+            RejoinLobby();
+            return;
+        }
         // 1000 is a normal close; 4403/4404 during a rejoin attempt get the
         // friendly rejoin wording; anything else is an unexpected loss.
         string msg = code switch
         {
-            4403 when IsRejoin => "You're not part of that match.",
+            4403 => "You're not part of that match.",
             4404 when IsRejoin => "That match no longer exists.",
+            4404 when State == MatchFlowState.InLobby => "That session has closed.",
             1000 => "Disconnected from session.",
             _ => $"Connection closed ({code}).",
         };
         FailFlow(msg);
+    }
+
+    /// <summary>Come back to a lobby we dropped out of: POST /join, then reconnect
+    /// the same <see cref="Signaling"/> so the lobby screen and its chat carry on
+    /// untouched. The server gives us our old slot if nobody took it.</summary>
+    private async void RejoinLobby()
+    {
+        var ctx = SessionContext.Instance;
+        var code = ctx.SessionCode;
+        var signaling = Signaling;
+        Log.Info("match.flow", $"lobby place was freed while disconnected — rejoining {code}.");
+
+        var result = await ctx.Api.JoinAsync(code, ctx.PlayerId, ctx.SecretToken);
+        Callable.From(() =>
+        {
+            // The player may have left (or entered another lobby) while we asked.
+            if (State != MatchFlowState.InLobby || signaling == null || Signaling != signaling)
+                return;
+            if (result.Ok)
+            {
+                signaling.Connect(code, ctx.PlayerId, ctx.SecretToken);
+                return;
+            }
+            FailFlow(result.ErrorCode switch
+            {
+                "session_full" => "You lost connection and your place was taken.",
+                "session_already_active" => "You lost connection and the match started without you.",
+                "not_found" => "That session has closed.",
+                _ => $"Could not get back into the session: {result.ErrorCode}",
+            });
+        }).CallDeferred();
     }
 
     private void OnGameOver(string winnerPlayerId, Dictionary<string, int> scores)

@@ -1,10 +1,11 @@
-[gd_scene load_steps=6 format=3]
+[gd_scene load_steps=7 format=3]
 
 [ext_resource type="Script" path="res://src/ui/menus/SessionLobby.cs" id="1_script"]
 [ext_resource type="Texture2D" path="res://src/assets/sprites/backgrounds/BackgroundDefault.png" id="2_bg"]
 [ext_resource type="Theme" path="res://src/ui/theme/MenuTheme.tres" id="3_theme"]
 [ext_resource type="Texture2D" path="res://src/assets/sprites/ui/CopyIcon.png" id="4_copyicon"]
 [ext_resource type="PackedScene" path="res://src/ui/chat/ChatPanel.tscn" id="5_chatpanel"]
+[ext_resource type="Script" path="res://src/ui/SlotDiagram.cs" id="6_slotdiagram"]
 
 [node name="SessionLobby" type="Control"]
 layout_mode = 3
@@ -148,6 +149,19 @@ text = "Return to Game Setup Screen"
 layout_mode = 2
 size_flags_vertical = 3
 
+; ============ SLOT DIAGRAM ============
+
+[node name="SlotDiagram" type="Control" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchor_left = 0.325
+anchor_right = 0.675
+anchor_bottom = 1.0
+offset_top = 200.0
+offset_bottom = -160.0
+mouse_filter = 2
+script = ExtResource("6_slotdiagram")
+
 ; ============ RIGHT PANEL ============
 
 [node name="RightPanel" type="PanelContainer" parent="."]
@@ -203,8 +217,26 @@ layout_mode = 2
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
+clip_text = true
+text_overrun_behavior = 3
 text = "Empty Slot"
 vertical_alignment = 1
+theme_override_font_sizes/font_size = 24
+
+[node name="SeatLabel" type="Label" parent="RightPanel/RightMargins/RightContent/RosterBox/RosterMargins/PlayerSlots/Slot1"]
+custom_minimum_size = Vector2(112, 0)
+layout_mode = 2
+text = "P1"
+horizontal_alignment = 1
+vertical_alignment = 1
+theme_override_font_sizes/font_size = 24
+
+[node name="SeatPicker" type="OptionButton" parent="RightPanel/RightMargins/RightContent/RosterBox/RosterMargins/PlayerSlots/Slot1"]
+custom_minimum_size = Vector2(112, 0)
+layout_mode = 2
+size_flags_vertical = 4
+tooltip_text = "Choose this player's slot"
+visible = false
 theme_override_font_sizes/font_size = 24
 
 [node name="IsHost" type="Label" parent="RightPanel/RightMargins/RightContent/RosterBox/RosterMargins/PlayerSlots/Slot1"]
@@ -234,8 +266,26 @@ layout_mode = 2
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
+clip_text = true
+text_overrun_behavior = 3
 text = "Empty Slot"
 vertical_alignment = 1
+theme_override_font_sizes/font_size = 24
+
+[node name="SeatLabel" type="Label" parent="RightPanel/RightMargins/RightContent/RosterBox/RosterMargins/PlayerSlots/Slot2"]
+custom_minimum_size = Vector2(112, 0)
+layout_mode = 2
+text = "P2"
+horizontal_alignment = 1
+vertical_alignment = 1
+theme_override_font_sizes/font_size = 24
+
+[node name="SeatPicker" type="OptionButton" parent="RightPanel/RightMargins/RightContent/RosterBox/RosterMargins/PlayerSlots/Slot2"]
+custom_minimum_size = Vector2(112, 0)
+layout_mode = 2
+size_flags_vertical = 4
+tooltip_text = "Choose this player's slot"
+visible = false
 theme_override_font_sizes/font_size = 24
 
 [node name="IsHost" type="Label" parent="RightPanel/RightMargins/RightContent/RosterBox/RosterMargins/PlayerSlots/Slot2"]
@@ -265,8 +315,26 @@ layout_mode = 2
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
+clip_text = true
+text_overrun_behavior = 3
 text = "Empty Slot"
 vertical_alignment = 1
+theme_override_font_sizes/font_size = 24
+
+[node name="SeatLabel" type="Label" parent="RightPanel/RightMargins/RightContent/RosterBox/RosterMargins/PlayerSlots/Slot3"]
+custom_minimum_size = Vector2(112, 0)
+layout_mode = 2
+text = "P3"
+horizontal_alignment = 1
+vertical_alignment = 1
+theme_override_font_sizes/font_size = 24
+
+[node name="SeatPicker" type="OptionButton" parent="RightPanel/RightMargins/RightContent/RosterBox/RosterMargins/PlayerSlots/Slot3"]
+custom_minimum_size = Vector2(112, 0)
+layout_mode = 2
+size_flags_vertical = 4
+tooltip_text = "Choose this player's slot"
+visible = false
 theme_override_font_sizes/font_size = 24
 
 [node name="IsHost" type="Label" parent="RightPanel/RightMargins/RightContent/RosterBox/RosterMargins/PlayerSlots/Slot3"]
@@ -296,8 +364,26 @@ layout_mode = 2
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
+clip_text = true
+text_overrun_behavior = 3
 text = "Empty Slot"
 vertical_alignment = 1
+theme_override_font_sizes/font_size = 24
+
+[node name="SeatLabel" type="Label" parent="RightPanel/RightMargins/RightContent/RosterBox/RosterMargins/PlayerSlots/Slot4"]
+custom_minimum_size = Vector2(112, 0)
+layout_mode = 2
+text = "P4"
+horizontal_alignment = 1
+vertical_alignment = 1
+theme_override_font_sizes/font_size = 24
+
+[node name="SeatPicker" type="OptionButton" parent="RightPanel/RightMargins/RightContent/RosterBox/RosterMargins/PlayerSlots/Slot4"]
+custom_minimum_size = Vector2(112, 0)
+layout_mode = 2
+size_flags_vertical = 4
+tooltip_text = "Choose this player's slot"
+visible = false
 theme_override_font_sizes/font_size = 24
 
 [node name="IsHost" type="Label" parent="RightPanel/RightMargins/RightContent/RosterBox/RosterMargins/PlayerSlots/Slot4"]
@@ -342,16 +428,26 @@ offset_right = 240.0
 offset_bottom = -40.0
 text = "Start Session"
 
-[node name="CancelSessionButton" type="Button" parent="."]
+[node name="LeaveSessionButton" type="Button" parent="."]
 unique_name_in_owner = true
 layout_mode = 1
-anchors_preset = 3
+anchors_preset = 2
 anchor_top = 1.0
-anchor_left = 0.0
-anchor_right = 0.0
 anchor_bottom = 1.0
 offset_left = 80.0
 offset_top = -120.0
 offset_right = 440.0
+offset_bottom = -40.0
+text = "Leave Session"
+
+[node name="CancelSessionButton" type="Button" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 464.0
+offset_top = -120.0
+offset_right = 824.0
 offset_bottom = -40.0
 text = "Cancel Session"

@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 namespace BriskaBlast.Core;
 
 /// <summary>The roster events. <see cref="SessionContext"/>'s membership is
@@ -41,6 +43,17 @@ public partial class MatchFlow
             _failedPeers.Remove(playerId);
             CheckPreparingComplete();
         }
+        RosterChanged?.Invoke();
+    }
+
+    // Bumped by every slot update pushed over the socket, so a lobby poll that was
+    // already in flight can tell its own copy is older and leave it alone.
+    private int _seatsRevision;
+
+    private void OnSeatsChanged(Dictionary<string, int> seats)
+    {
+        _seatsRevision++;
+        SessionContext.Instance.SetSeats(seats);
         RosterChanged?.Invoke();
     }
 

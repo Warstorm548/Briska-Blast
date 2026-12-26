@@ -48,6 +48,9 @@ public partial class SignalingClient : Node
         _playerId = playerId;
         _secretToken = secretToken;
 
+        // A fresh peer: a reused instance's old one is already closed.
+        _ws = new WebSocketPeer();
+
         // Reset lifecycle flags so a reused instance re-sends identify and can
         // emit Closed again, rather than carrying stale state from a prior run.
         _identifySent = false;

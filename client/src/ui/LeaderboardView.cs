@@ -395,7 +395,7 @@ public partial class LeaderboardView : CanvasLayer
         var ctx = SessionContext.Instance;
         var roster = new List<string>();
         if (ctx != null)
-            roster.AddRange(ctx.SeatOrder.Count > 0 ? ctx.SeatOrder : ctx.PlayerIds);
+            roster.AddRange(ctx.MatchRoster);
 
         if (state != null)
             foreach (var pid in state.Scores.Keys)

@@ -1,4 +1,6 @@
 using Godot;
+using System.Collections.Generic;
+using System.Linq;
 using BriskaBlast.Core;
 
 namespace BriskaBlast.UI.Menus;
@@ -35,10 +37,17 @@ public partial class SessionLobby : Control
         {
             var idx = i;
             _slots[i].GetNode<Button>("Promote").Pressed += () => OnPromote(idx);
+
+            var picker = _slots[i].GetNode<OptionButton>("SeatPicker");
+            for (int seat = 1; seat <= SlotDiagram.SlotCount; seat++)
+                picker.AddItem($"P{seat}", seat);
+            picker.GetPopup().AddThemeFontSizeOverride("font_size", 24);
+            picker.ItemSelected += item => OnSeatPicked(idx, picker.GetItemId((int)item));
         }
 
         GetNode<Button>("%StartSessionButton").Pressed += OnStartPressed;
-        GetNode<Button>("%CancelSessionButton").Pressed += OnCancelOrLeavePressed;
+        GetNode<Button>("%CancelSessionButton").Pressed += OnCancelPressed;
+        GetNode<Button>("%LeaveSessionButton").Pressed += OnLeavePressed;
         GetNode<Button>("%ReturnToSetupButton").Pressed += OnReturnToSetupPressed;
         GetNode<TextureButton>("%CopyCodeButton").Pressed += OnCopyCode;
 
@@ -116,29 +125,25 @@ public partial class SessionLobby : Control
         // (rule adoption, seat freeze, mesh, and the scene change).
     }
 
-    private async void OnCancelOrLeavePressed()
+    // Leaving frees our slot. If we were the host, the server hands the lobby to
+    // the lowest slot; if we were the last one in, it closes it.
+    private void OnLeavePressed() => MatchFlow.Instance.LeaveSession(sendLeaveFrame: true);
+
+    // Host only: tear the session down for everyone, then leave locally. No leave
+    // frame — the session is being deleted anyway. Only leave once the server
+    // actually closed it; otherwise stay so the lobby doesn't diverge from a
+    // still-live session.
+    private async void OnCancelPressed()
     {
         var ctx = SessionContext.Instance;
-        if (ctx.LocalPlayerIsHost)
+        var result = await ctx.Api.CloseSessionAsync(ctx.SessionCode, ctx.PlayerId, ctx.SecretToken);
+        Callable.From(() =>
         {
-            // Host cancels → tear the session down server-side, then leave
-            // locally. No leave frame — the session is being deleted anyway.
-            // Only leave once the server actually closed it; otherwise stay so
-            // the lobby doesn't diverge from a still-live session.
-            var result = await ctx.Api.CloseSessionAsync(ctx.SessionCode, ctx.PlayerId, ctx.SecretToken);
-            Callable.From(() =>
-            {
-                if (result.Ok)
-                    MatchFlow.Instance.LeaveSession(sendLeaveFrame: false);
-                else
-                    ShowStatus($"Could not close the session: {result.ErrorCode}");
-            }).CallDeferred();
-        }
-        else
-        {
-            // Joiner leaves → explicit Leave frees the slot in the lobby.
-            MatchFlow.Instance.LeaveSession(sendLeaveFrame: true);
-        }
+            if (result.Ok)
+                MatchFlow.Instance.LeaveSession(sendLeaveFrame: false);
+            else
+                ShowStatus($"Could not close the session: {result.ErrorCode}");
+        }).CallDeferred();
     }
 
     private async void OnReturnToSetupPressed()
@@ -172,6 +177,30 @@ public partial class SessionLobby : Control
         // roster and fires RosterChanged on every client.
     }
 
+    private async void OnSeatPicked(int slotIndex, int seat)
+    {
+        var ctx = SessionContext.Instance;
+        if (slotIndex >= ctx.PlayerIds.Count)
+            return;
+        var target = ctx.PlayerIds[slotIndex];
+        if (ctx.SeatOf(target) == seat)
+            return;
+
+        ShowStatus("");
+        var result = await ctx.Api.SetSeatAsync(
+            ctx.SessionCode, ctx.PlayerId, ctx.SecretToken, target, seat);
+        // Success → the server broadcasts seats_changed, which re-renders every
+        // client. Refused → put the picker back to what the server still has.
+        if (!result.Ok)
+            Callable.From(() =>
+            {
+                if (!IsInsideTree())
+                    return;
+                ShowStatus($"Could not change slot: {result.ErrorCode}");
+                Render();
+            }).CallDeferred();
+    }
+
     // ---- rendering ----
 
     private void Render()
@@ -184,6 +213,11 @@ public partial class SessionLobby : Control
             string.IsNullOrEmpty(ctx.GameMode) ? "—" : ctx.GameMode;
         GetNode<Label>("%MaxPlayersValue").Text = ctx.MaxPlayers.ToString();
 
+        // Rows follow players, not slots, so a row never jumps when the host moves
+        // someone. The rows left over list the slots nobody holds, lowest first.
+        var freeSeats = new Queue<int>(Enumerable.Range(1, SlotDiagram.SlotCount)
+            .Except(ctx.PlayerIds.Select(ctx.SeatOf)));
+
         for (int i = 0; i < _slots.Length; i++)
         {
             var slot = _slots[i];
@@ -192,14 +226,34 @@ public partial class SessionLobby : Control
             bool slotIsHost = slotUsed && pid == ctx.HostPlayerId;
 
             slot.GetNode<Label>("Name").Text = slotUsed ? ctx.DisplayNameFor(pid) : "Empty Slot";
-            slot.GetNode<Label>("IsHost").Visible = slotIsHost;
-            slot.GetNode<Button>("Promote").Visible = slotUsed && ctx.LocalPlayerIsHost && !slotIsHost;
+
+            int seat = slotUsed ? ctx.SeatOf(pid) : freeSeats.TryDequeue(out var free) ? free : 0;
+            bool canPick = slotUsed && ctx.LocalPlayerIsHost && seat > 0;
+            var seatLabel = slot.GetNode<Label>("SeatLabel");
+            seatLabel.Text = seat > 0 ? $"P{seat}" : "—";
+            seatLabel.Visible = !canPick;
+            var picker = slot.GetNode<OptionButton>("SeatPicker");
+            picker.Visible = canPick;
+            if (canPick)
+                picker.Select(picker.GetItemIndex(seat)); // does not raise ItemSelected
+
+            slot.Modulate = new Color(1f, 1f, 1f, slotUsed ? 1f : 0.5f);
+
+            // One of these two always fills the last column, at one width, so the
+            // slots line up down the list.
+            bool canPromote = slotUsed && ctx.LocalPlayerIsHost && !slotIsHost;
+            slot.GetNode<Button>("Promote").Visible = canPromote;
+            var isHost = slot.GetNode<Label>("IsHost");
+            isHost.Visible = !canPromote;
+            isHost.Text = slotIsHost ? "Is Host" : "";
+            isHost.CustomMinimumSize = new Vector2(ctx.LocalPlayerIsHost ? 220 : 140, 0);
         }
 
         GetNode<Button>("%StartSessionButton").Visible = ctx.LocalPlayerIsHost;
         GetNode<Button>("%ReturnToSetupButton").Visible = ctx.LocalPlayerIsHost;
-        GetNode<Button>("%CancelSessionButton").Text =
-            ctx.LocalPlayerIsHost ? "Cancel Session" : "Leave Session";
+        GetNode<Button>("%CancelSessionButton").Visible = ctx.LocalPlayerIsHost;
+
+        GetNode<SlotDiagram>("%SlotDiagram").QueueRedraw();
     }
 
     private void ShowStatus(string message)

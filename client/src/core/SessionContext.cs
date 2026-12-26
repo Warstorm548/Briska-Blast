@@ -1,5 +1,6 @@
 using Godot;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using BriskaBlast.Net;
 
@@ -59,14 +60,23 @@ public partial class SessionContext : Node
     /// moves, the slots stay put). Who is host is always answered by
     /// <see cref="HostPlayerId"/>, never by position.</summary>
     public List<string> PlayerIds { get; } = new();
-    /// <summary>Frozen Extended-mode seating roster — `[host, …joiners]` in join
-    /// order, self-inclusive — captured once at match Start (from
+    /// <summary>Live lobby slots, player_id → 1 (P1) … 4 (P4), as last sent by the
+    /// server. What the lobby shows; a match uses the frozen
+    /// <see cref="SeatOrder"/> instead.</summary>
+    public Dictionary<string, int> Seats { get; } = new();
+    /// <summary>Frozen Extended-mode seating roster — index 0 = P1, self-inclusive,
+    /// "" for a slot nobody holds — captured once at match Start (from
     /// <c>start_signaling</c>) or on a process-death rejoin (from the
     /// <c>Identified</c> frame's <c>seat_order</c>). Drives
     /// <see cref="Game.GameScene"/> portal layout; empty until a match starts and
     /// identical on every client, so the layout matches across screens and is
     /// unaffected by a later host promotion. Cleared when a session starts or ends.</summary>
     public List<string> SeatOrder { get; } = new();
+    /// <summary>Everyone in the match in slot order, without the blanks
+    /// <see cref="SeatOrder"/> keeps for empty slots. Falls back to the live lobby
+    /// roster before a match freezes one.</summary>
+    public IEnumerable<string> MatchRoster =>
+        SeatOrder.Count > 0 ? SeatOrder.Where(id => id.Length > 0) : PlayerIds;
     /// <summary>player_id of the current host (authoritative, from the server).</summary>
     public string HostPlayerId { get; set; } = "";
     public bool LocalPlayerIsHost => HostPlayerId == PlayerId && !string.IsNullOrEmpty(PlayerId);
@@ -183,9 +193,11 @@ public partial class SessionContext : Node
         ApplySpawnSettings(spawnSettings);
         ApplyLootSettings(lootSettings);
         PlayerIds.Clear();
+        Seats.Clear();
         SeatOrder.Clear();
         _usernames.Clear();
         PlayerIds.Add(PlayerId);
+        Seats[PlayerId] = 1; // the creator always starts in P1
         HostPlayerId = PlayerId;
     }
 
@@ -201,6 +213,7 @@ public partial class SessionContext : Node
         ApplySpawnSettings(spawnSettings);
         ApplyLootSettings(lootSettings);
         PlayerIds.Clear();
+        Seats.Clear();
         SeatOrder.Clear();
         _usernames.Clear();
         PlayerIds.AddRange(roster);
@@ -225,12 +238,24 @@ public partial class SessionContext : Node
         ApplySpawnSettings(spawnSettings);
         ApplyLootSettings(lootSettings);
         PlayerIds.Clear();
+        Seats.Clear();
         SeatOrder.Clear();
         _usernames.Clear();
         HostPlayerId = "";
     }
 
-    /// <summary>Capture the server-authoritative, frozen seating roster (join
+    /// <summary>Replace the lobby slots with the server's full map.</summary>
+    public void SetSeats(IReadOnlyDictionary<string, int> seats)
+    {
+        Seats.Clear();
+        foreach (var (id, seat) in seats)
+            Seats[id] = seat;
+    }
+
+    /// <summary>A player's lobby slot (1–4), or 0 if the server has not said.</summary>
+    public int SeatOf(string playerId) => Seats.GetValueOrDefault(playerId);
+
+    /// <summary>Capture the server-authoritative, frozen seating roster (slot
     /// order, self-inclusive) for Extended-mode portal layout. Set once at match
     /// Start or on rejoin; see <see cref="SeatOrder"/>.</summary>
     public void SetSeatOrder(IEnumerable<string> order)
@@ -315,6 +340,7 @@ public partial class SessionContext : Node
         ChainSplit = SpawnSettingsDto.ChainSplitDefault;
         LootSettings = LootSettingsDto.Default;
         PlayerIds.Clear();
+        Seats.Clear();
         SeatOrder.Clear();
         _usernames.Clear();
         HostPlayerId = "";
