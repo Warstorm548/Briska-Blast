@@ -16,8 +16,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   player limit.
 - **`POST /session/{code}/seat`** — host only, lobby only. Moves a player to a slot,
   swapping with whoever is there.
-- **`seats_changed { seats }`** — the full slot map after every join, leave and move. Also
-  on `identified` and `GET /session/{code}`.
+- **`seats_changed { seats, seats_rev }`** — the full slot map after every join, leave and
+  move. Also on `identified` and `GET /session/{code}`. The revision only goes up, so a
+  game can ignore a map that arrives late.
 - **Last holder.** An empty slot remembers who held it last, and they get it back if it is
   still free when they return. Filling the slot in any way erases that.
 - `start_signaling` carries `seat_order`: the slots as locked at Start, `""` for an empty

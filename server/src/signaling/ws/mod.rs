@@ -88,7 +88,8 @@ async fn handle_socket(mut socket: WebSocket, code: String, state: AppState) {
     // Snapshot the roster at identify time so the client doesn't need a poll.
     // `peers` excludes self (mesh targets); `seat_order` is the frozen seating
     // roster (empty until Start) the client uses to lay out Extended-mode portals.
-    let RosterSnapshot { host_player_id, peers, seats, seat_order } = match peer_roster(&state, &code, &player_id).await {
+    let roster = peer_roster(&state, &code, &player_id).await;
+    let RosterSnapshot { host_player_id, peers, seats, seats_rev, seat_order } = match roster {
         Ok(r) => r,
         Err(RosterError::NotMember) => {
             // Our previous socket's cleanup freed our lobby place just now. The
@@ -162,6 +163,7 @@ async fn handle_socket(mut socket: WebSocket, code: String, state: AppState) {
         host_player_id,
         peers,
         seats: seats.clone(),
+        seats_rev,
         seat_order,
         is_host,
         usernames,
@@ -187,7 +189,7 @@ async fn handle_socket(mut socket: WebSocket, code: String, state: AppState) {
     if in_lobby {
         state
             .signal_hub
-            .broadcast(&code, ServerMsg::SeatsChanged { seats }, Some(&player_id))
+            .broadcast(&code, ServerMsg::SeatsChanged { seats, seats_rev }, Some(&player_id))
             .await;
     }
 

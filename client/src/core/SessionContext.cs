@@ -64,6 +64,8 @@ public partial class SessionContext : Node
     /// server. What the lobby shows; a match uses the frozen
     /// <see cref="SeatOrder"/> instead.</summary>
     public Dictionary<string, int> Seats { get; } = new();
+    /// <summary>The server's revision number for <see cref="Seats"/>.</summary>
+    private int _seatsRev;
     /// <summary>Frozen Extended-mode seating roster — index 0 = P1, self-inclusive,
     /// "" for a slot nobody holds — captured once at match Start (from
     /// <c>start_signaling</c>) or on a process-death rejoin (from the
@@ -193,7 +195,7 @@ public partial class SessionContext : Node
         ApplySpawnSettings(spawnSettings);
         ApplyLootSettings(lootSettings);
         PlayerIds.Clear();
-        Seats.Clear();
+        ClearSeats();
         SeatOrder.Clear();
         _usernames.Clear();
         PlayerIds.Add(PlayerId);
@@ -213,7 +215,7 @@ public partial class SessionContext : Node
         ApplySpawnSettings(spawnSettings);
         ApplyLootSettings(lootSettings);
         PlayerIds.Clear();
-        Seats.Clear();
+        ClearSeats();
         SeatOrder.Clear();
         _usernames.Clear();
         PlayerIds.AddRange(roster);
@@ -238,18 +240,31 @@ public partial class SessionContext : Node
         ApplySpawnSettings(spawnSettings);
         ApplyLootSettings(lootSettings);
         PlayerIds.Clear();
-        Seats.Clear();
+        ClearSeats();
         SeatOrder.Clear();
         _usernames.Clear();
         HostPlayerId = "";
     }
 
-    /// <summary>Replace the lobby slots with the server's full map.</summary>
-    public void SetSeats(IReadOnlyDictionary<string, int> seats)
+    /// <summary>Replace the lobby slots with the server's full map, unless it is
+    /// older than the one we have: the socket and the lobby poll can each deliver a
+    /// copy that was read before a change we already know about.</summary>
+    public void SetSeats(IReadOnlyDictionary<string, int> seats, int rev)
     {
-        Seats.Clear();
+        if (rev < _seatsRev)
+            return;
+        ClearSeats();
+        _seatsRev = rev;
         foreach (var (id, seat) in seats)
             Seats[id] = seat;
+    }
+
+    /// <summary>Forget the slots and their revision, which restarts with every
+    /// session.</summary>
+    private void ClearSeats()
+    {
+        Seats.Clear();
+        _seatsRev = 0;
     }
 
     /// <summary>A player's lobby slot (1–4), or 0 if the server has not said.</summary>
@@ -340,7 +355,7 @@ public partial class SessionContext : Node
         ChainSplit = SpawnSettingsDto.ChainSplitDefault;
         LootSettings = LootSettingsDto.Default;
         PlayerIds.Clear();
-        Seats.Clear();
+        ClearSeats();
         SeatOrder.Clear();
         _usernames.Clear();
         HostPlayerId = "";

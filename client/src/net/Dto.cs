@@ -214,7 +214,8 @@ public sealed record SessionPollResponse(
     int PlayerCount,
     int CurrentPlayerCount,
     List<string> JoinerPlayerIds,
-    Dictionary<string, int>? Seats = null);
+    Dictionary<string, int>? Seats = null,
+    int SeatsRev = 0);
 
 public sealed record StartSessionRequest(string PlayerId, string SecretToken);
 

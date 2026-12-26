@@ -127,6 +127,9 @@ pub struct SessionPollResponse {
     /// `seats_changed` broadcast correct itself on its next poll.
     #[serde(default)]
     pub seats: HashMap<String, u8>,
+    /// Revision of `seats`; a client ignores a map older than the one it has.
+    #[serde(default)]
+    pub seats_rev: u64,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

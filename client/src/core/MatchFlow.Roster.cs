@@ -46,14 +46,9 @@ public partial class MatchFlow
         RosterChanged?.Invoke();
     }
 
-    // Bumped by every slot update pushed over the socket, so a lobby poll that was
-    // already in flight can tell its own copy is older and leave it alone.
-    private int _seatsRevision;
-
-    private void OnSeatsChanged(Dictionary<string, int> seats)
+    private void OnSeatsChanged(Dictionary<string, int> seats, int rev)
     {
-        _seatsRevision++;
-        SessionContext.Instance.SetSeats(seats);
+        SessionContext.Instance.SetSeats(seats, rev);
         RosterChanged?.Invoke();
     }
 

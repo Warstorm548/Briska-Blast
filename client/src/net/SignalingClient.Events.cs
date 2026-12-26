@@ -8,10 +8,10 @@ namespace BriskaBlast.Net;
 /// main thread, so handlers may touch the scene tree directly.</summary>
 public partial class SignalingClient
 {
-    /// <summary>Identify accepted. Carries (hostPlayerId, peers, seats, seatOrder,
-    /// selfIsHost, usernames, iceServers). <c>peers</c> excludes self (WebRTC mesh
-    /// targets); <c>seats</c> is the live lobby slot map (see
-    /// <see cref="SeatsChanged"/>); <c>seatOrder</c> is the frozen, self-inclusive
+    /// <summary>Identify accepted. Carries (hostPlayerId, peers, seats, seatsRev,
+    /// seatOrder, selfIsHost, usernames, iceServers). <c>peers</c> excludes self
+    /// (WebRTC mesh targets); <c>seats</c> and <c>seatsRev</c> are the live lobby slot
+    /// map and its revision (see <see cref="SeatsChanged"/>); <c>seatOrder</c> is the frozen, self-inclusive
     /// Extended-mode seating roster (index 0 = P1, "" for an empty slot; empty
     /// until the match has started) used to lay out portals. <c>usernames</c> maps player_id → display
     /// name for the ids in this frame (host + self + peers); ids with no server
@@ -21,14 +21,15 @@ public partial class SignalingClient
     /// re-mesh); empty in the lobby, on old servers, and when TURN is off — feed
     /// it to <see cref="WebRtcMeshTransport.SetIceServers"/> before
     /// connecting.</summary>
-    public event Action<string, string[], Dictionary<string, int>, string[], bool, Dictionary<string, string>, IceServerDto[]>? Identified;
+    public event Action<string, string[], Dictionary<string, int>, int, string[], bool, Dictionary<string, string>, IceServerDto[]>? Identified;
     /// <summary>A peer completed identify. Carries (playerId, username); username
     /// is empty when none is on file.</summary>
     public event Action<string, string>? PeerJoined;
     public event Action<string, string>? PeerLeft;
     /// <summary>The lobby's slots changed. Carries the full player_id → slot
-    /// (1 = P1 … 4 = P4) map. Overwrite, don't merge.</summary>
-    public event Action<Dictionary<string, int>>? SeatsChanged;
+    /// (1 = P1 … 4 = P4) map and its revision. Overwrite, don't merge, and ignore a
+    /// revision below the one already held.</summary>
+    public event Action<Dictionary<string, int>, int>? SeatsChanged;
     public event Action<string>? HostChanged;
     /// <summary>Match starting. Carries (gamemode, winCondition, spawnSettings,
     /// lootSettings, playerCount, peers, seatOrder, iceServers). <c>peers</c> is who to

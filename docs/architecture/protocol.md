@@ -71,7 +71,7 @@ Close codes (4xxx, app-defined):
 
 After `Identified`, the client and server exchange the messages documented in `server/src/signaling/protocol.rs` (`ClientMsg` for incoming, `ServerMsg` for outgoing). The server attests `from` on every relayed message based on the authenticated WS connection — clients cannot forge a `from` field.
 
-Lobby lifecycle frames (server → client): `PeerJoined { player_id, username }` (`username` empty when none is on file), `PeerLeft { reason }` (`"disconnect"` for a dropped socket, `"leave"` for a deliberate `Leave`), `HostChanged { player_id }` (a voluntary `/session/{code}/host` transfer, or the host left), `SeatsChanged { seats }`, `SessionEnded { reason }`, and `Kicked { reason }`.
+Lobby lifecycle frames (server → client): `PeerJoined { player_id, username }` (`username` empty when none is on file), `PeerLeft { reason }` (`"disconnect"` for a dropped socket, `"leave"` for a deliberate `Leave`), `HostChanged { player_id }` (a voluntary `/session/{code}/host` transfer, or the host left), `SeatsChanged { seats, seats_rev }`, `SessionEnded { reason }`, and `Kicked { reason }`.
 
 ### Lobby slots
 
@@ -79,6 +79,7 @@ Lobby lifecycle frames (server → client): `PeerJoined { player_id, username }`
 
 - A joiner gets the slot they last held if it is still free, otherwise the lowest free one. `last_seats` on the session holds that note; filling a slot by any route erases it.
 - **There are no grace timers in a lobby.** A `Leave` and a dropped socket are the same thing (`leave_lobby` in `session_ops.rs`): the player is removed and the slot freed. A client that dropped is answered `4403` when it re-dials, and rejoins with `POST /join`.
+- `seats_rev` goes up with every write of `seats` and travels with every copy. Clients ignore a map with a lower revision than the one they hold.
 - If the departing player was host, the connected player in the lowest slot is promoted. If nobody else is connected the session ends.
 - `/start` freezes the slots into `seat_order` (index 0 = P1, `""` for an empty slot), sent on `StartSignaling` and to rejoiners on `Identified`.
 

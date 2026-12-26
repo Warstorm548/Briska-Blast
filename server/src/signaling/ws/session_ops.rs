@@ -284,6 +284,7 @@ redis.call('SET', KEYS[1], encode_session(session), 'EX', tonumber(ARGV[3]))
 return cjson.encode({
   result = 'left',
   seats = session.seats,
+  seats_rev = session.seats_rev,
   new_host = was_host and successor or nil,
 })
 "#;
@@ -293,6 +294,7 @@ return cjson.encode({
     enum LeaveOutcome {
         Left {
             seats: SeatMap,
+            seats_rev: u64,
             #[serde(default)]
             new_host: Option<String>,
         },
@@ -334,7 +336,7 @@ return cjson.encode({
             announce_session_end(state, code, "last_player_left").await;
             tracing::info!("ws: lobby {} closed (last player {} left)", code, player_id);
         }
-        LeaveOutcome::Left { seats, new_host } => {
+        LeaveOutcome::Left { seats, seats_rev, new_host } => {
             broadcast_peer_left(state, code, player_id, explicit_leave).await;
             if let Some(new_host) = new_host {
                 tracing::info!("ws: lobby {} host {} left, {} promoted", code, player_id, new_host);
@@ -345,7 +347,7 @@ return cjson.encode({
             }
             state
                 .signal_hub
-                .broadcast(code, ServerMsg::SeatsChanged { seats }, None)
+                .broadcast(code, ServerMsg::SeatsChanged { seats, seats_rev }, None)
                 .await;
         }
     }

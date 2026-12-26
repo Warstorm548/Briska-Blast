@@ -109,6 +109,7 @@ pub(super) struct RosterSnapshot {
     pub host_player_id: String,
     pub peers: Vec<String>,
     pub seats: SeatMap,
+    pub seats_rev: u64,
     pub seat_order: Vec<String>,
 }
 
@@ -140,6 +141,7 @@ pub(super) async fn peer_roster(
         host_player_id: session.host_player_id,
         peers,
         seats: session.seats,
+        seats_rev: session.seats_rev,
         seat_order: session.seat_order,
     })
 }

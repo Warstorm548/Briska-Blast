@@ -142,6 +142,7 @@ pub enum ServerMsg {
         host_player_id: String,
         peers: Vec<String>,
         seats: SeatMap,
+        seats_rev: u64,
         seat_order: Vec<String>,
         is_host: bool,
         usernames: HashMap<String, String>,
@@ -155,7 +156,10 @@ pub enum ServerMsg {
     /// Always the full player_id → slot (1..=4) map, never a delta, so a dropped
     /// frame can't leave a client permanently wrong (same rationale as
     /// `ScoreUpdate`). Lobby only; `StartSignaling.seat_order` is what a match uses.
-    SeatsChanged { seats: SeatMap },
+    ///
+    /// `seats_rev` only goes up within a session. Frames can overtake each other, so
+    /// a client ignores a map whose revision is below the one it already has.
+    SeatsChanged { seats: SeatMap, seats_rev: u64 },
     /// Broadcast when a player disconnects or is removed. `reason` is a
     /// closed-set discriminator so clients can decide UI/recovery behavior.
     PeerLeft {
@@ -595,9 +599,10 @@ mod tests {
     fn seats_changed_is_an_id_to_slot_object() {
         let json = serde_json::to_string(&ServerMsg::SeatsChanged {
             seats: [("0000004".to_string(), 3)].into_iter().collect(),
+            seats_rev: 7,
         })
         .unwrap();
-        assert_eq!(json, r#"{"type":"seats_changed","seats":{"0000004":3}}"#);
+        assert_eq!(json, r#"{"type":"seats_changed","seats":{"0000004":3},"seats_rev":7}"#);
     }
 
     /// A Waiting-phase Identified (no mint) still carries the field as an
@@ -609,6 +614,7 @@ mod tests {
             host_player_id: "000000004".into(),
             peers: vec!["000000004".into()],
             seats: SeatMap::new(),
+            seats_rev: 0,
             seat_order: vec![],
             is_host: false,
             usernames: HashMap::new(),

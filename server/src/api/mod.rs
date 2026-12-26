@@ -58,6 +58,10 @@ pub struct Session {
     /// on purpose: lua-cjson's empty-table `{}` is already the right shape for one.
     #[serde(default)]
     pub seats: seats::SeatMap,
+    /// Goes up with every write of `seats`. Sent with each copy of the map so a
+    /// client can discard one that was read earlier but delivered later.
+    #[serde(default)]
+    pub seats_rev: u64,
     /// Who last held each empty slot, player_id → slot, so a player who drops or
     /// leaves the lobby gets it back unless someone has taken it since. Cleared at
     /// `/start`.

@@ -29,6 +29,7 @@ public partial class SignalingClient
                         Str(root, "host_player_id"),
                         ReadStrings(root, "peers"),
                         ReadIntMap(root, "seats"),
+                        IntProp(root, "seats_rev"),
                         ReadStrings(root, "seat_order"),
                         root.GetProperty("is_host").GetBoolean(),
                         ReadStringMap(root, "usernames"),
@@ -38,7 +39,7 @@ public partial class SignalingClient
                     PeerJoined?.Invoke(Str(root, "player_id"), Str(root, "username"));
                     break;
                 case "seats_changed":
-                    SeatsChanged?.Invoke(ReadIntMap(root, "seats"));
+                    SeatsChanged?.Invoke(ReadIntMap(root, "seats"), IntProp(root, "seats_rev"));
                     break;
                 case "peer_left":
                     PeerLeft?.Invoke(Str(root, "player_id"), Str(root, "reason"));

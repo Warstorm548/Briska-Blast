@@ -52,15 +52,14 @@ public partial class MatchFlow
     /// mid-match re-identify) it refreshes the roster snapshot. On a rejoin it
     /// is the moment the frozen seating + TURN credentials arrive — the rejoin
     /// path's equivalent of <c>start_signaling</c> — so the mesh starts here.</summary>
-    private void OnIdentified(string hostId, string[] peers, Dictionary<string, int> seats,
+    private void OnIdentified(string hostId, string[] peers, Dictionary<string, int> seats, int seatsRev,
         string[] seatOrder, bool isHost, Dictionary<string, string> usernames, IceServerDto[] iceServers)
     {
         var ctx = SessionContext.Instance;
         ctx.MergeUsernames(usernames);
         ctx.HostPlayerId = hostId;
         RebuildRoster(ctx, hostId, peers);
-        _seatsRevision++;
-        ctx.SetSeats(seats);
+        ctx.SetSeats(seats, seatsRev);
 
         // First identify of a Preparing entered without start_signaling
         // (Transport not yet built): a process-death rejoin, or the lobby

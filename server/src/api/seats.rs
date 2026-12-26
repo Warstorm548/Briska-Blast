@@ -87,7 +87,10 @@ local function ensure_seats(session)
     assign_seat(session, j.player_id)
   end
 end
+-- Every write of the slots goes through here, so this is also where their revision
+-- moves on. Read `session.seats_rev` after calling it, not before.
 local function encode_session(session)
+  session.seats_rev = (session.seats_rev or 0) + 1
   local encoded = cjson.encode(session)
   if #session.joiners == 0 then
     encoded = string.gsub(encoded, '"joiners":{}', '"joiners":[]')
@@ -131,13 +134,13 @@ if from ~= to then
   if other then take_seat(session, other, from) end
 end
 redis.call('SET', KEYS[1], encode_session(session), 'EX', tonumber(ARGV[4]))
-return cjson.encode({result = 'ok', seats = session.seats})
+return cjson.encode({result = 'ok', seats = session.seats, seats_rev = session.seats_rev})
 "#;
 
 #[derive(Deserialize)]
 #[serde(tag = "result", rename_all = "snake_case")]
 enum SetSeatOutcome {
-    Ok { seats: SeatMap },
+    Ok { seats: SeatMap, seats_rev: u64 },
     NotFound,
     NotHost,
     NotWaiting,
@@ -184,10 +187,10 @@ pub async fn set_seat(
         .map_err(|e| AppError::Internal(format!("malformed set-seat lua result: {e}")))?;
 
     match outcome {
-        SetSeatOutcome::Ok { seats } => {
+        SetSeatOutcome::Ok { seats, seats_rev } => {
             state
                 .signal_hub
-                .broadcast(&code, ServerMsg::SeatsChanged { seats }, None)
+                .broadcast(&code, ServerMsg::SeatsChanged { seats, seats_rev }, None)
                 .await;
             tracing::info!(
                 "host {} moved {} to P{} in session {}",

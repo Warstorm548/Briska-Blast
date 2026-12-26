@@ -63,6 +63,7 @@ pub async fn get_session(
         current_player_count,
         joiner_player_ids,
         seats: session.seats,
+        seats_rev: session.seats_rev,
     }))
 }
 
