@@ -4,7 +4,6 @@ use axum::{
     Json,
 };
 use chrono::Utc;
-use deadpool_redis::redis::Script;
 use serde::Deserialize;
 use shared::protocol::messages::{JoinRequest, JoinResponse, JoinedPeer};
 use std::net::SocketAddr;
@@ -13,7 +12,7 @@ use crate::{
     error::{AppError, Result},
     state::AppState,
 };
-use super::{client_ip, validate_player, Session};
+use super::{client_ip, seats::seat_script, validate_player, Session};
 
 // Atomic join. Performs the entire read-modify-write inside Redis so two
 // concurrent joiners can't both squeeze past a full capacity check.
@@ -23,12 +22,17 @@ use super::{client_ip, validate_player, Session};
 // ARGV[2] = joined_at_ms (milliseconds since epoch, computed Rust-side)
 // ARGV[3] = session TTL in seconds (for the SETEX after a successful append)
 //
+// Also seats the joiner (see `seats::SEATS_LUA`): their own last slot if it is
+// still free, otherwise the lowest free one.
+//
+// Joining a lobby you are already in is a success, not an error: a player whose
+// game died can come back before the server has noticed their old socket close.
+//
 // Returns a JSON envelope discriminated on "result":
 //   {"result": "ok", "session": <session>}
 //   {"result": "not_found"}
 //   {"result": "not_waiting"}
 //   {"result": "is_host"}
-//   {"result": "already_joined"}
 //   {"result": "session_full", "capacity": <u8>}
 const JOIN_SCRIPT: &str = r#"
 local raw = redis.call('GET', KEYS[1])
@@ -44,7 +48,7 @@ if session.host_player_id == ARGV[1] then
 end
 for _, j in ipairs(session.joiners) do
   if j.player_id == ARGV[1] then
-    return cjson.encode({result = 'already_joined'})
+    return cjson.encode({result = 'ok', session = session})
   end
 end
 local current = 1 + #session.joiners
@@ -52,18 +56,18 @@ if current >= session.player_count then
   return cjson.encode({result = 'session_full', capacity = session.player_count})
 end
 table.insert(session.joiners, {player_id = ARGV[1], joined_at_ms = tonumber(ARGV[2])})
-redis.call('SET', KEYS[1], cjson.encode(session), 'EX', tonumber(ARGV[3]))
+ensure_seats(session)
+redis.call('SET', KEYS[1], encode_session(session), 'EX', tonumber(ARGV[3]))
 return cjson.encode({result = 'ok', session = session})
 "#;
 
 #[derive(Deserialize)]
 #[serde(tag = "result", rename_all = "snake_case")]
 enum JoinOutcome {
-    Ok { session: Session },
+    Ok { session: Box<Session> },
     NotFound,
     NotWaiting,
     IsHost,
-    AlreadyJoined,
     SessionFull { capacity: u8 },
 }
 
@@ -90,7 +94,7 @@ pub async fn join(
     let key = format!("session:{}", body.session_code);
     let joined_at_ms = Utc::now().timestamp_millis().max(0) as u64;
 
-    let script = Script::new(JOIN_SCRIPT);
+    let script = seat_script(JOIN_SCRIPT);
     let raw: String = script
         .key(&key)
         .arg(&body.player_id)
@@ -111,9 +115,6 @@ pub async fn join(
         }
         JoinOutcome::IsHost => {
             return Err(AppError::Conflict("cannot_join_own_session".to_string()))
-        }
-        JoinOutcome::AlreadyJoined => {
-            return Err(AppError::Conflict("already_joined".to_string()))
         }
         JoinOutcome::SessionFull { capacity } => {
             return Err(AppError::SessionFull { capacity })

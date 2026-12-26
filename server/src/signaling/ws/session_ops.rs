@@ -6,7 +6,12 @@
 use chrono::Utc;
 use deadpool_redis::redis::AsyncCommands;
 
-use crate::{signaling::protocol::ServerMsg, state::AppState};
+use super::disconnect::{broadcast_peer_left, live_match_host};
+use crate::{
+    api::seats::{seat_script, SeatMap},
+    signaling::protocol::ServerMsg,
+    state::AppState,
+};
 
 /// How long the ready barrier waits for every seated player's `ClientReady`
 /// before starting the match anyway. Sits under the clients' own 30s Preparing
@@ -168,7 +173,8 @@ return cjson.encode({result = 'activated'})
 /// was over.
 ///
 /// The fifth end path, `api::session::close_session`, is a plain REST DELETE that
-/// deliberately does not broadcast, so it calls the chat teardown directly.
+/// broadcasts to everyone but the host who asked for it, so it calls the chat
+/// teardown directly.
 pub(super) async fn announce_session_end(state: &AppState, code: &str, reason: &'static str) {
     crate::chat::transcript::on_session_end(state, code).await;
     state
@@ -185,7 +191,7 @@ pub(super) async fn announce_session_end(state: &AppState, code: &str, reason: &
 /// concept rather than introducing a parallel teardown. A later WS-close then
 /// finds the session gone and no-ops, so no spurious host promotion fires.
 ///
-/// Unlike `end_session_if_waiting` / `remove_joiner_on_leave`, this needs no
+/// Unlike `leave_lobby` / `remove_joiner_on_leave`, this needs no
 /// atomic status-checked Lua: the match is already active and decided over, so
 /// there's no concurrent `/start` transition to race.
 pub(super) async fn end_session(state: &AppState, code: &str, reason: &'static str) {
@@ -201,72 +207,149 @@ pub(super) async fn end_session(state: &AppState, code: &str, reason: &'static s
     tracing::info!("ws: session {} ended ({})", code, reason);
 }
 
-/// What the host's disconnect cleanup found, so the caller knows whether to
-/// promote. `end_session_if_waiting` both *acts* (ends the lobby if Waiting)
-/// and *classifies* (reports when the match is live and needs promotion).
-pub(super) enum HostDisconnectStage {
-    /// Session was still Waiting; it has been deleted and `SessionEnded`
-    /// broadcast. Nothing more for the caller to do.
-    EndedWaiting,
-    /// Session no longer exists (already gone). Nothing to do.
-    SessionGone,
-    /// Session is past Waiting (a live match). The caller promotes the next
-    /// player or arms the reconnect grace window.
-    Active,
+/// What [`leave_lobby`] found, so the caller knows whether the match rules apply.
+pub(super) enum LobbyExit {
+    /// The session is still a lobby (or already gone); everything is done.
+    Handled,
+    /// The session is past Waiting. Nothing was changed: the caller applies the
+    /// match's own disconnect rules. `is_host` is read from the session just now,
+    /// because a socket's own idea of who is host goes stale on any promotion.
+    MatchLive { is_host: bool },
 }
 
-/// On host disconnect: if the session is still in Waiting, end it and notify
-/// peers (joiners can't start without a host) and return `EndedWaiting`. Past
-/// Waiting, leave the session intact and return `Active` so the caller can
-/// promote / arm grace.
+/// The one exit from a lobby, for a deliberate leave and a dropped connection
+/// alike: there are no grace timers before Start. Removes the player and frees
+/// their slot (remembering them as its last holder, so they get it back if it is
+/// still free when they return). If they were the host, the connected player in
+/// the lowest slot takes over; if nobody else is connected the lobby ends.
 ///
-/// Atomicity matters here: a non-atomic GET-then-DEL races with
-/// `/session/:code/start` transitioning Waiting → Starting between the
-/// two calls. A single Lua script performs the read, status check, and
-/// conditional DEL as one Redis operation — no other command can
-/// interleave.
-pub(super) async fn end_session_if_waiting(state: &AppState, code: &str) -> Result<HostDisconnectStage, String> {
-    const END_IF_WAITING_SCRIPT: &str = r#"
+/// The script decides who is host from the session, never from the departing
+/// socket: a socket only knows who was host when it connected, which is wrong
+/// after any promotion.
+///
+/// Atomic for the same reason as the rest of this file: `/start` can land at any
+/// moment, and then the match rules must win.
+pub(super) async fn leave_lobby(
+    state: &AppState,
+    code: &str,
+    player_id: &str,
+    explicit_leave: bool,
+) -> Result<LobbyExit, String> {
+    // KEYS[1] = session key
+    // ARGV[1] = departing player_id
+    // ARGV[2] = JSON array of the other currently-connected player_ids
+    // ARGV[3] = session TTL seconds
+    const LEAVE_LOBBY_SCRIPT: &str = r#"
 local raw = redis.call('GET', KEYS[1])
 if not raw then
-  return cjson.encode({result = 'not_found'})
+  return cjson.encode({result = 'gone'})
 end
 local session = cjson.decode(raw)
 if session.status ~= 'waiting' then
-  return cjson.encode({result = 'not_waiting'})
+  return cjson.encode({result = 'match_live', is_host = session.host_player_id == ARGV[1]})
 end
-redis.call('DEL', KEYS[1])
-return cjson.encode({result = 'deleted'})
+ensure_seats(session)
+if not session.seats[ARGV[1]] then
+  return cjson.encode({result = 'gone'})
+end
+local connected = {}
+for _, pid in ipairs(cjson.decode(ARGV[2])) do
+  connected[pid] = true
+end
+-- Lowest-slotted connected member other than the one leaving.
+local successor = nil
+for pid, seat in pairs(session.seats) do
+  if pid ~= ARGV[1] and connected[pid]
+     and (not successor or seat < session.seats[successor]) then
+    successor = pid
+  end
+end
+if not successor then
+  redis.call('DEL', KEYS[1])
+  return cjson.encode({result = 'ended'})
+end
+free_seat(session, ARGV[1])
+local was_host = session.host_player_id == ARGV[1]
+local remove = was_host and successor or ARGV[1]
+for i, j in ipairs(session.joiners) do
+  if j.player_id == remove then
+    table.remove(session.joiners, i)
+    break
+  end
+end
+if was_host then
+  session.host_player_id = successor
+end
+redis.call('SET', KEYS[1], encode_session(session), 'EX', tonumber(ARGV[3]))
+return cjson.encode({
+  result = 'left',
+  seats = session.seats,
+  new_host = was_host and successor or nil,
+})
 "#;
 
     #[derive(serde::Deserialize)]
     #[serde(tag = "result", rename_all = "snake_case")]
-    enum EndOutcome {
-        Deleted,
-        NotFound,
-        NotWaiting,
+    enum LeaveOutcome {
+        Left {
+            seats: SeatMap,
+            #[serde(default)]
+            new_host: Option<String>,
+        },
+        Ended,
+        Gone,
+        MatchLive {
+            is_host: bool,
+        },
     }
 
+    let connected = state.signal_hub.room_members(code).await;
+    if connected.iter().any(|p| p == player_id) {
+        // Already back on a newer socket; this one's late cleanup must not evict
+        // them. If a match is running, its rules make the same check themselves.
+        return Ok(match live_match_host(state, code).await {
+            Some(host) => LobbyExit::MatchLive { is_host: host == player_id },
+            None => LobbyExit::Handled,
+        });
+    }
+    let connected_json = serde_json::to_string(&connected).map_err(|e| e.to_string())?;
+
     let mut conn = state.redis.get().await.map_err(|e| e.to_string())?;
-    let script = deadpool_redis::redis::Script::new(END_IF_WAITING_SCRIPT);
-    let raw: String = script
+    let raw: String = seat_script(LEAVE_LOBBY_SCRIPT)
         .key(format!("session:{}", code))
+        .arg(player_id)
+        .arg(connected_json)
+        .arg(state.config.session_ttl_secs)
         .invoke_async(&mut *conn)
         .await
         .map_err(|e| e.to_string())?;
-    let outcome: EndOutcome =
-        serde_json::from_str(&raw).map_err(|e| format!("malformed lua result: {e}"))?;
+    drop(conn);
+    let outcome: LeaveOutcome =
+        serde_json::from_str(&raw).map_err(|e| format!("malformed leave-lobby lua result: {e}"))?;
 
     match outcome {
-        EndOutcome::NotFound => Ok(HostDisconnectStage::SessionGone),
-        // Advanced past Waiting (likely a concurrent /start): the match is live.
-        EndOutcome::NotWaiting => Ok(HostDisconnectStage::Active),
-        EndOutcome::Deleted => {
-            announce_session_end(state, code, "host_disconnect").await;
-            tracing::info!("ws: session {} ended (host disconnected during waiting)", code);
-            Ok(HostDisconnectStage::EndedWaiting)
+        LeaveOutcome::MatchLive { is_host } => return Ok(LobbyExit::MatchLive { is_host }),
+        LeaveOutcome::Gone => {}
+        LeaveOutcome::Ended => {
+            announce_session_end(state, code, "last_player_left").await;
+            tracing::info!("ws: lobby {} closed (last player {} left)", code, player_id);
+        }
+        LeaveOutcome::Left { seats, new_host } => {
+            broadcast_peer_left(state, code, player_id, explicit_leave).await;
+            if let Some(new_host) = new_host {
+                tracing::info!("ws: lobby {} host {} left, {} promoted", code, player_id, new_host);
+                state
+                    .signal_hub
+                    .broadcast(code, ServerMsg::HostChanged { player_id: new_host }, None)
+                    .await;
+            }
+            state
+                .signal_hub
+                .broadcast(code, ServerMsg::SeatsChanged { seats }, None)
+                .await;
         }
     }
+    Ok(LobbyExit::Handled)
 }
 
 /// Promote the next player after a host is lost from a live (past-Waiting)
@@ -398,14 +481,13 @@ end
     Ok(())
 }
 
-/// On an explicit joiner leave, remove that joiner from the session's Redis
-/// roster. In Waiting this frees a lobby slot (so capacity / `/start`'s
-/// all-peers-ready check stay correct); past Waiting it keeps GET /session
-/// honest and, if the leave empties the roster (only the host remains), ends
-/// the now-unplayable match. A transient socket drop never reaches here — it
-/// keeps the slot for reconnect.
+/// On an explicit mid-match joiner leave (or an elapsed rejoin window), remove
+/// that joiner from the session's Redis roster. Keeps GET /session honest and, if
+/// the leave empties the roster (only the host remains), ends the now-unplayable
+/// match. A transient socket drop never reaches here — it keeps the slot for
+/// reconnect. Lobby exits go through [`leave_lobby`] instead.
 ///
-/// Atomic for the same reason `end_session_if_waiting` is: a non-atomic
+/// Atomic for the same reason `leave_lobby` is: a non-atomic
 /// GET-then-SET races with `/session/:code/start`. Here the single Lua
 /// script reads, removes, status-checks, and writes/deletes as one operation.
 /// `/start`'s own CAS (its `expected_joiner_count` guard) handles the

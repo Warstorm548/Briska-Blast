@@ -38,13 +38,11 @@ use crate::{
 
 use disconnect::{
     arm_host_disconnect_grace, arm_joiner_disconnect_grace, broadcast_peer_left,
-    session_status_is_active,
 };
 use frame::handle_client_frame;
-use identify::{identify, peer_roster, RosterSnapshot};
+use identify::{identify, peer_roster, RosterError, RosterSnapshot};
 use session_ops::{
-    end_session_if_waiting, promote_demote_or_end_active, remove_joiner_on_leave,
-    HostDisconnectStage,
+    leave_lobby, promote_demote_or_end_active, remove_joiner_on_leave, LobbyExit,
 };
 
 // App-defined close codes in the WebSocket 4xxx range. Chosen to mirror
@@ -75,9 +73,9 @@ pub async fn ws_handler(
 #[tracing::instrument(skip(socket, state, code), fields(session = %code, player = tracing::field::Empty))]
 async fn handle_socket(mut socket: WebSocket, code: String, state: AppState) {
     // Phase 1: Identify-frame auth with deadline.
-    let (player_id, is_host, host_player_id, rejoin) =
+    let (player_id, rejoin) =
         match identify(&mut socket, &code, &state).await {
-            Ok(quad) => quad,
+            Ok(pair) => pair,
             Err(_) => return, // identify() already closed the socket with the right code
         };
     tracing::Span::current().record("player", player_id.as_str());
@@ -90,9 +88,16 @@ async fn handle_socket(mut socket: WebSocket, code: String, state: AppState) {
     // Snapshot the roster at identify time so the client doesn't need a poll.
     // `peers` excludes self (mesh targets); `seat_order` is the frozen seating
     // roster (empty until Start) the client uses to lay out Extended-mode portals.
-    let RosterSnapshot { peers, seat_order } = match peer_roster(&state, &code, &player_id).await {
+    let RosterSnapshot { host_player_id, peers, seats, seat_order } = match peer_roster(&state, &code, &player_id).await {
         Ok(r) => r,
-        Err(_) => {
+        Err(RosterError::NotMember) => {
+            // Our previous socket's cleanup freed our lobby place just now. The
+            // client answers this close code by joining again.
+            state.signal_hub.leave_room(&code, &player_id, conn_id).await;
+            close_with(&mut socket, CLOSE_FORBIDDEN, "not_in_session").await;
+            return;
+        }
+        Err(RosterError::Unavailable) => {
             // Session must have been deleted between membership check
             // and now — vanishingly rare race, but bail cleanly.
             close_with(&mut socket, CLOSE_NOT_FOUND, "session_gone").await;
@@ -100,6 +105,10 @@ async fn handle_socket(mut socket: WebSocket, code: String, state: AppState) {
             return;
         }
     };
+
+    // The snapshot is newer than the one identify() authenticated against.
+    let is_host = host_player_id == player_id;
+    let in_lobby = seat_order.is_empty();
 
     // Resolve display names for everyone named in this frame (self, host, peers)
     // so the client labels the lobby/scoreboard by username rather than the
@@ -152,6 +161,7 @@ async fn handle_socket(mut socket: WebSocket, code: String, state: AppState) {
         your_player_id: player_id.clone(),
         host_player_id,
         peers,
+        seats: seats.clone(),
         seat_order,
         is_host,
         usernames,
@@ -172,6 +182,14 @@ async fn handle_socket(mut socket: WebSocket, code: String, state: AppState) {
             Some(&player_id),
         )
         .await;
+
+    // Their slot was assigned at /join; everyone else learns of it here.
+    if in_lobby {
+        state
+            .signal_hub
+            .broadcast(&code, ServerMsg::SeatsChanged { seats }, Some(&player_id))
+            .await;
+    }
 
     tracing::info!(
         "ws: player {} identified in session {} (is_host={})",
@@ -250,9 +268,10 @@ async fn handle_socket(mut socket: WebSocket, code: String, state: AppState) {
     // into cleanup.
     //
     // `explicit_leave` records that the client sent a `Leave` frame (a
-    // deliberate "I'm out") rather than the socket merely dropping. Only a
-    // deliberate leave frees a joiner's Redis slot — a transient drop keeps
-    // the slot so the player can reconnect and re-Identify.
+    // deliberate "I'm out") rather than the socket merely dropping. Mid-match,
+    // only a deliberate leave frees a joiner's Redis slot — a transient drop
+    // keeps it so the player can reconnect and re-Identify. In the lobby both
+    // free it.
     let mut explicit_leave = false;
     loop {
         tokio::select! {
@@ -314,53 +333,53 @@ async fn handle_socket(mut socket: WebSocket, code: String, state: AppState) {
         session_ops::resume_if_cleared(&state, &code, &player_id).await;
     }
 
+    // A lobby has its own, timer-free rules, and decides for itself who is host.
+    let is_host = match leave_lobby(&state, &code, &player_id, explicit_leave).await {
+        Ok(LobbyExit::Handled) => {
+            tracing::info!("ws: player {} disconnected from session {}", player_id, code);
+            return;
+        }
+        Ok(LobbyExit::MatchLive { is_host }) => is_host,
+        Err(e) => {
+            tracing::warn!("ws: disconnect cleanup failed for {} in {}: {}", player_id, code, e);
+            return;
+        }
+    };
+
+    // Past Waiting: the session must survive losing anyone.
     if is_host {
         // The host always announces departure (peers update their roster /
-        // overlay); past Waiting it also arms grace or promotes.
+        // overlay), then arms grace or promotes.
         broadcast_peer_left(&state, &code, &player_id, explicit_leave).await;
-
-        // Waiting: tear the lobby down (joiners can't start without a host).
-        // Past Waiting (a live match): the session must survive host loss.
-        match end_session_if_waiting(&state, &code).await {
-            Ok(HostDisconnectStage::EndedWaiting) | Ok(HostDisconnectStage::SessionGone) => {}
-            Ok(HostDisconnectStage::Active) => {
-                if explicit_leave {
-                    // Deliberate mid-game quit: promote now and DROP the ex-host
-                    // (keep=false) — they left, they're not coming back.
-                    if let Err(e) =
-                        promote_demote_or_end_active(&state, &code, &player_id, false).await
-                    {
-                        tracing::warn!("ws: host-leave promotion failed for {}: {}", code, e);
-                    }
-                } else {
-                    // Transient drop: arm the 30s promotion timer AND the 2-min
-                    // reconnect slot-hold. If promotion fires, the ex-host is
-                    // demoted into joiners (kept) so they keep the rest of their
-                    // window and rejoin as a non-host.
-                    arm_host_disconnect_grace(&state, &code, &player_id).await;
-                }
+        if explicit_leave {
+            // Deliberate mid-game quit: promote now and DROP the ex-host
+            // (keep=false) — they left, they're not coming back.
+            if let Err(e) =
+                promote_demote_or_end_active(&state, &code, &player_id, false).await
+            {
+                tracing::warn!("ws: host-leave promotion failed for {}: {}", code, e);
             }
-            Err(e) => tracing::warn!("ws: host-disconnect cleanup failed for {}: {}", code, e),
+        } else {
+            // Transient drop: arm the 30s promotion timer AND the 2-min
+            // reconnect slot-hold. If promotion fires, the ex-host is
+            // demoted into joiners (kept) so they keep the rest of their
+            // window and rejoin as a non-host.
+            arm_host_disconnect_grace(&state, &code, &player_id).await;
         }
     } else if explicit_leave {
-        // A joiner deliberately left. Announce, then free their Redis slot so the
-        // roster stays honest: in Waiting this keeps lobby capacity / `/start`
-        // correct; past Waiting it keeps GET /session accurate and ends the
-        // session if the host is now alone.
+        // A joiner deliberately left. Announce, then drop them from the Redis
+        // roster: keeps GET /session accurate and ends the match if the host is
+        // now alone.
         broadcast_peer_left(&state, &code, &player_id, true).await;
         if let Err(e) = remove_joiner_on_leave(&state, &code, &player_id).await {
             tracing::warn!("ws: joiner-leave cleanup failed for {} in {}: {}", player_id, code, e);
         }
-    } else if session_status_is_active(&state, &code).await {
+    } else {
         // Joiner transient drop mid-game: hold the slot for a rejoin window and
         // show peers a "reconnecting…" overlay. The final PeerLeft is deferred
         // to the slot-hold timeout (or superseded by PeerJoined on rejoin) —
         // do NOT announce a leave now.
         arm_joiner_disconnect_grace(&state, &code, &player_id).await;
-    } else {
-        // Joiner transient drop in Waiting (or the session is already gone):
-        // legacy behavior — announce, keep the slot for an in-lobby reconnect.
-        broadcast_peer_left(&state, &code, &player_id, false).await;
     }
 
     tracing::info!("ws: player {} disconnected from session {}", player_id, code);

@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+use crate::api::seats::SeatMap;
 use crate::turn::IceServer;
 use shared::types::gamemode::GameMode;
 use shared::types::loot_settings::LootSettings;
@@ -120,8 +121,11 @@ pub enum ServerMsg {
     /// instead of the internal id. Ids with no stored username are omitted —
     /// the client falls back to `Player <id>`.
     ///
-    /// `seat_order` is the frozen, self-inclusive seating roster (`[host,
-    /// ...joiners]` in join order) snapshotted at `/start`; empty while the
+    /// `seats` is the live lobby slot map (player_id → 1..=4), self included; see
+    /// `SeatsChanged`.
+    ///
+    /// `seat_order` is the frozen, self-inclusive seating roster (index 0 = P1,
+    /// `""` for a slot nobody holds) snapshotted at `/start`; empty while the
     /// session is still Waiting. Unlike `peers` (which excludes self, for
     /// meshing), this is identical on every client and includes the recipient,
     /// so a process-death rejoiner can reproduce the exact Extended-mode portal
@@ -137,6 +141,7 @@ pub enum ServerMsg {
         your_player_id: String,
         host_player_id: String,
         peers: Vec<String>,
+        seats: SeatMap,
         seat_order: Vec<String>,
         is_host: bool,
         usernames: HashMap<String, String>,
@@ -146,6 +151,11 @@ pub enum ServerMsg {
     /// `username` is the joining player's server-stored display name (empty if
     /// none on file — the client falls back to `Player <id>`).
     PeerJoined { player_id: String, username: String },
+    /// The lobby's slots changed: someone joined, left, or was moved by the host.
+    /// Always the full player_id → slot (1..=4) map, never a delta, so a dropped
+    /// frame can't leave a client permanently wrong (same rationale as
+    /// `ScoreUpdate`). Lobby only; `StartSignaling.seat_order` is what a match uses.
+    SeatsChanged { seats: SeatMap },
     /// Broadcast when a player disconnects or is removed. `reason` is a
     /// closed-set discriminator so clients can decide UI/recovery behavior.
     PeerLeft {
@@ -204,6 +214,10 @@ pub enum ServerMsg {
         loot_settings: LootSettings,
         player_count: u8,
         peers: Vec<String>,
+        /// The frozen slots (index 0 = P1, `""` for an empty slot) every client
+        /// lays its portals out from. Separate from `peers`, which stays a plain
+        /// list of real players to connect to.
+        seat_order: Vec<String>,
         ice_servers: Vec<IceServer>,
     },
     /// Relayed SDP offer. `from` is server-attested — set from the
@@ -488,6 +502,7 @@ mod tests {
             loot_settings: LootSettings::default(),
             player_count: 2,
             peers: vec!["000000001".into(), "000000004".into()],
+            seat_order: vec!["000000004".into(), "".into(), "000000001".into()],
             ice_servers: vec![
                 IceServer {
                     urls: vec!["stun:stun.cloudflare.com:3478".into()],
@@ -503,6 +518,8 @@ mod tests {
         };
         let json = serde_json::to_string(&msg).unwrap();
         assert!(json.contains(r#""type":"start_signaling""#));
+        // The empty slot must survive as "", or everyone after it shifts seat.
+        assert!(json.contains(r#""seat_order":["000000004","","000000001"]"#));
         assert!(json.contains(
             r#""ice_servers":[{"urls":["stun:stun.cloudflare.com:3478"]},"#
         ));
@@ -574,6 +591,15 @@ mod tests {
         assert_eq!(json, r#"{"type":"match_started"}"#);
     }
 
+    #[test]
+    fn seats_changed_is_an_id_to_slot_object() {
+        let json = serde_json::to_string(&ServerMsg::SeatsChanged {
+            seats: [("0000004".to_string(), 3)].into_iter().collect(),
+        })
+        .unwrap();
+        assert_eq!(json, r#"{"type":"seats_changed","seats":{"0000004":3}}"#);
+    }
+
     /// A Waiting-phase Identified (no mint) still carries the field as an
     /// explicit empty array — the client parses it unconditionally.
     #[test]
@@ -582,6 +608,7 @@ mod tests {
             your_player_id: "000000001".into(),
             host_player_id: "000000004".into(),
             peers: vec!["000000004".into()],
+            seats: SeatMap::new(),
             seat_order: vec![],
             is_host: false,
             usernames: HashMap::new(),

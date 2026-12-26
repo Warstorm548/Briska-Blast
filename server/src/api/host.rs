@@ -93,6 +93,8 @@ pub async fn host(
         player_count: body.player_count,
         joiners: Vec::new(),
         status: SessionStatus::Waiting,
+        seats: std::iter::once((body.player_id.clone(), 1)).collect(),
+        last_seats: Default::default(),
         seat_order: Vec::new(),
     };
 

@@ -2,6 +2,7 @@ pub mod host;
 pub mod join;
 pub mod me;
 pub mod register;
+pub mod seats;
 pub mod session;
 pub mod start;
 
@@ -51,8 +52,20 @@ pub struct Session {
     pub player_count: u8,
     pub joiners: Vec<JoinerEntry>,
     pub status: SessionStatus,
-    /// Frozen seating roster (`[host, ...joiners]` in join order) snapshotted
-    /// once when the host calls `/start`. Empty while Waiting. Never mutated
+    /// Live lobby slots, player_id → 1..=4. Maintained only by the Lua helpers in
+    /// [`seats`]. `#[serde(default)]` keeps a session written before this field
+    /// existed readable; its members are seated on the next script that runs. A map
+    /// on purpose: lua-cjson's empty-table `{}` is already the right shape for one.
+    #[serde(default)]
+    pub seats: seats::SeatMap,
+    /// Who last held each empty slot, player_id → slot, so a player who drops or
+    /// leaves the lobby gets it back unless someone has taken it since. Cleared at
+    /// `/start`.
+    #[serde(default)]
+    pub last_seats: seats::SeatMap,
+    /// Frozen seating roster, index 0 = P1, snapshotted from `seats` once when the
+    /// host calls `/start`. An empty string marks a slot nobody holds (possible
+    /// below 4 players). Empty while Waiting. Never mutated
     /// afterwards — a host promotion reorders `joiners`/`host_player_id`, but
     /// this snapshot is left intact so every client (including a process-death
     /// rejoiner, whose live session state may post-date a promotion) derives the
@@ -268,5 +281,21 @@ mod tests {
         assert_eq!(session.joiners.len(), 1);
         assert!(session.seat_order.is_empty());
         assert_eq!(session.win_condition.target(), 100);
+    }
+
+    // A session written before slots existed must still read (the next script that
+    // runs seats its members), as must the `{}` lua-cjson writes for an empty map.
+    #[test]
+    fn seat_maps_tolerate_missing_and_empty() {
+        let old = r#"{"code":"ABC123","host_player_id":"1","gamemode":"extended",
+            "player_count":4,"joiners":[],"status":"waiting"}"#;
+        assert!(serde_json::from_str::<Session>(old).unwrap().seats.is_empty());
+
+        let new = r#"{"code":"ABC123","host_player_id":"1","gamemode":"extended",
+            "player_count":4,"joiners":[],"status":"waiting",
+            "seats":{"1":3},"last_seats":{}}"#;
+        let session: Session = serde_json::from_str(new).unwrap();
+        assert_eq!(session.seats["1"], 3);
+        assert!(session.last_seats.is_empty());
     }
 }

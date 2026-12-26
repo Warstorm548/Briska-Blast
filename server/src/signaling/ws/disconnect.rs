@@ -77,20 +77,14 @@ pub(super) async fn broadcast_peer_left(state: &AppState, code: &str, player_id:
         .await;
 }
 
-/// Read-only: is `code` a live match (past Waiting)? A missing / undecodable
-/// session, or one that's `Ended`, counts as not active.
-pub(super) async fn session_status_is_active(state: &AppState, code: &str) -> bool {
-    let Ok(mut conn) = state.redis.get().await else {
-        return false;
-    };
+/// Read-only: the current host of `code` if it is a live match (past Waiting). A
+/// missing / undecodable session, or one that's `Ended`, is not a live match.
+pub(super) async fn live_match_host(state: &AppState, code: &str) -> Option<String> {
+    let mut conn = state.redis.get().await.ok()?;
     let raw: Option<String> = conn.get(format!("session:{}", code)).await.unwrap_or(None);
-    let Some(raw) = raw else {
-        return false;
-    };
-    matches!(
-        serde_json::from_str::<Session>(&raw).map(|s| s.status),
-        Ok(SessionStatus::Starting) | Ok(SessionStatus::Active)
-    )
+    let session = serde_json::from_str::<Session>(&raw?).ok()?;
+    matches!(session.status, SessionStatus::Starting | SessionStatus::Active)
+        .then_some(session.host_player_id)
 }
 
 /// Arm a dropped mid-game host's grace: a 30s `Promotion` timer (promote the
@@ -226,7 +220,7 @@ async fn announce_countdown(
     let mut ticks = tokio::time::interval(COUNTDOWN_SYNC_INTERVAL);
     loop {
         ticks.tick().await; // the first tick is immediate
-        if !session_status_is_active(state, code).await {
+        if live_match_host(state, code).await.is_none() {
             continue;
         }
         let present = state.signal_hub.room_members(code).await;
