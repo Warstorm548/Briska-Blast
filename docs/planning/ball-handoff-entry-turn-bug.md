@@ -32,7 +32,9 @@ Both players' logs for the same match (game 0.38.0, 2026-12-23, India ↔ US):
 - The two worst delays look like lost packets being resent, but the logs can't confirm it.
 - The `IN transit` and `time_sync` log lines are now permanent. `IN transit` no longer
   prints `used=` or `push=`.
-- **Still to do:** confirm with the India player on v0.38.1.
+- **Confirmed 2026-12-24** in a 4-player match on v0.38.1 with the India player: balls
+  entered at the edge. A test bot in the same match checked 367 incoming balls and found
+  none away from the edge, with a median delay of 147 ms from India.
 - **Next step, if wanted:** "Send balls early for distant players" in
   [`roadmap.md`](roadmap.md).
 

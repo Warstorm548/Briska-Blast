@@ -143,8 +143,8 @@ resurfaces unintentionally later.
 
 ## Ball enters displaced on a TURN-relayed / distant peer's screen
 
-- **Status:** ✅ resolved 2026-12-24 (game v0.38.1), **pending a check with the
-  India player**. Full write-up and measurements:
+- **Status:** ✅ resolved 2026-12-24 (game v0.38.1). Confirmed the same day in a
+  4-player match that included the India player. Full write-up and measurements:
   [`ball-handoff-entry-turn-bug.md`](ball-handoff-entry-turn-bug.md).
 - **Affects:** game ≤ v0.38.0, any match with a distant peer (reported: a player in
   **India** vs. others in the USA). It scales with network delay, so short-path
