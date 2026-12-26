@@ -5,6 +5,49 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.38.0] — 2026-12-25
+
+**The host can choose who sits in which slot, and a lobby now outlives its host.**
+
+### Added
+
+- **Lobby slots.** Every player holds a slot (P1–P4), stored on the session record. The
+  creator starts in P1; others get the lowest free slot. All four are usable whatever the
+  player limit.
+- **`POST /session/{code}/seat`** — host only, lobby only. Moves a player to a slot,
+  swapping with whoever is there.
+- **`seats_changed { seats, seats_rev }`** — the full slot map after every join, leave and
+  move. Also on `identified` and `GET /session/{code}`. The revision only goes up, so a
+  game can ignore a map that arrives late.
+- **10-second arrival check.** A player who joins but never connects loses the slot after
+  10 seconds, instead of holding it and blocking Start.
+- **Last holder.** An empty slot remembers who held it last, and they get it back if it is
+  still free when they return. Filling the slot in any way erases that.
+- `start_signaling` carries `seat_order`: the slots as locked at Start, `""` for an empty
+  one. `peers` is unchanged.
+
+### Changed
+
+- **Leaving a lobby has one rule and no timers.** Leaving and losing connection both free the
+  slot at once. A dropped player used to keep a place forever, which blocked Start.
+- **When the host leaves or drops, the lowest slot becomes host.** The lobby used to close.
+  It now closes when the last connected player goes.
+- Joining a lobby you are already in succeeds instead of returning `already_joined`.
+- Match disconnect rules are unchanged.
+
+### Fixed
+
+- **The server could be wrong about who was host.** It remembered whoever was host when
+  each connection opened. After "Promote to Host", the *old* host leaving closed the lobby,
+  and in a match the new host dropping never triggered the host rules.
+- **Cancelling a session left the other players in a dead lobby.** They now get
+  `session_ended { reason: "host_closed" }`.
+
+**Raise `min_game_version` to 0.39.0 once that game build is out.** Older games ignore
+`seat_order`, so a mixed match would disagree about portals.
+
+---
+
 ## [0.37.0] — 2026-12-22
 
 **Players can now see how long someone who dropped has left to get back in.** The

@@ -94,6 +94,7 @@ async fn main() {
         .route("/join", post(api::join::join))
         .route("/session/:code/start", post(api::start::start_session))
         .route("/session/:code/host", post(api::session::transfer_host))
+        .route("/session/:code/seat", post(api::seats::set_seat))
         .layer(axum_middleware::from_fn_with_state(
             state.clone(),
             middleware::version::check_version,

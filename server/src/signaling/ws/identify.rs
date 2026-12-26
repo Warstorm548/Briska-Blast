@@ -12,7 +12,7 @@ use super::{
     CLOSE_UNAUTHORIZED,
 };
 use crate::{
-    api::{validate_player, Session},
+    api::{seats::SeatMap, validate_player, Session},
     signaling::protocol::ClientMsg,
     state::AppState,
 };
@@ -24,14 +24,14 @@ const IDENTIFY_DEADLINE: Duration = Duration::from_secs(5);
 
 /// Reads the first frame, validates the token, confirms membership.
 /// Closes the socket with the appropriate 4xxx code on any failure.
-/// On success returns `(player_id, is_host, host_player_id, rejoin)` —
+/// On success returns `(player_id, rejoin)` —
 /// `rejoin` is the client's own process-death-rejoin declaration (see
 /// `ClientMsg::Identify`), which the caller uses to trigger pause-on-rejoin.
 pub(super) async fn identify(
     socket: &mut WebSocket,
     code: &str,
     state: &AppState,
-) -> Result<(String, bool, String, bool), ()> {
+) -> Result<(String, bool), ()> {
     let first = match tokio::time::timeout(IDENTIFY_DEADLINE, socket.recv()).await {
         Ok(Some(Ok(Message::Text(text)))) => text,
         _ => {
@@ -90,34 +90,58 @@ pub(super) async fn identify(
         return Err(());
     }
 
-    let is_host = session.host_player_id == player_id;
-    Ok((player_id, is_host, session.host_player_id, rejoin))
+    Ok((player_id, rejoin))
+}
+
+/// Why [`peer_roster`] had no snapshot to give.
+pub(super) enum RosterError {
+    /// The session is gone or could not be read.
+    Unavailable,
+    /// The session exists, but this player is not (or no longer) in it.
+    NotMember,
 }
 
 /// Session roster snapshot for the Identified frame, so the client needs no
 /// separate poll. `peers` excludes the requesting player (used to mesh);
-/// `seat_order` is the frozen, self-inclusive seating roster (empty until Start).
+/// `seats` is the live lobby slot map; `seat_order` is the frozen, self-inclusive
+/// seating roster (empty until Start).
 pub(super) struct RosterSnapshot {
+    pub host_player_id: String,
     pub peers: Vec<String>,
+    pub seats: SeatMap,
+    pub seats_rev: u64,
     pub seat_order: Vec<String>,
 }
 
+/// Errors if the session is gone **or the player is no longer in it**: the late
+/// cleanup of their previous socket may have freed their lobby place between
+/// [`identify`]'s membership check and now.
 pub(super) async fn peer_roster(
     state: &AppState,
     code: &str,
     self_player_id: &str,
-) -> Result<RosterSnapshot, ()> {
-    let mut conn = state.redis.get().await.map_err(|_| ())?;
-    let raw: Option<String> = conn.get(format!("session:{}", code)).await.map_err(|_| ())?;
-    let raw = raw.ok_or(())?;
-    let session: Session = serde_json::from_str(&raw).map_err(|_| ())?;
+) -> Result<RosterSnapshot, RosterError> {
+    let mut conn = state.redis.get().await.map_err(|_| RosterError::Unavailable)?;
+    let raw: Option<String> = conn
+        .get(format!("session:{}", code))
+        .await
+        .map_err(|_| RosterError::Unavailable)?;
+    let raw = raw.ok_or(RosterError::Unavailable)?;
+    let session: Session = serde_json::from_str(&raw).map_err(|_| RosterError::Unavailable)?;
+
+    if !session.contains_player(self_player_id) {
+        return Err(RosterError::NotMember);
+    }
 
     let peers = std::iter::once(session.host_player_id.clone())
         .chain(session.joiners.iter().map(|j| j.player_id.clone()))
         .filter(|p| p != self_player_id)
         .collect();
     Ok(RosterSnapshot {
+        host_player_id: session.host_player_id,
         peers,
+        seats: session.seats,
+        seats_rev: session.seats_rev,
         seat_order: session.seat_order,
     })
 }

@@ -52,7 +52,7 @@ public partial class EndGameMenu : CanvasLayer
         var roster = new List<string>();
         if (ctx != null)
         {
-            roster.AddRange(ctx.SeatOrder.Count > 0 ? ctx.SeatOrder : ctx.PlayerIds);
+            roster.AddRange(ctx.MatchRoster);
             foreach (var pid in scores.Keys) // include anyone with points but missing from the roster
                 if (!roster.Contains(pid))
                     roster.Add(pid);

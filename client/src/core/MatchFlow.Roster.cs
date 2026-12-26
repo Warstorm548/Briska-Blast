@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 namespace BriskaBlast.Core;
 
 /// <summary>The roster events. <see cref="SessionContext"/>'s membership is
@@ -41,6 +43,12 @@ public partial class MatchFlow
             _failedPeers.Remove(playerId);
             CheckPreparingComplete();
         }
+        RosterChanged?.Invoke();
+    }
+
+    private void OnSeatsChanged(Dictionary<string, int> seats, int rev)
+    {
+        SessionContext.Instance.SetSeats(seats, rev);
         RosterChanged?.Invoke();
     }
 

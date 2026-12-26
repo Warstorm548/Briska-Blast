@@ -45,10 +45,9 @@ public partial class GameScene
     /// <summary>Bottom is the goal; every other player is placed on the Top/Left/
     /// Right portal edge dictated by their seat relative to ours (see
     /// <see cref="SeatEdge"/> and Example Imgs/GameMode Extended.png). Any edge
-    /// with no peer seated across it is a wall. Seats follow the server's frozen,
-    /// join-ordered roster (<see cref="SessionContext.SeatOrder"/>): P1 is the
-    /// player who created the lobby (the start-time host — first to join), then the
-    /// rest in the order they joined. This runs a single time, in <c>_Ready</c>,
+    /// with no peer seated across it is a wall. Seats are the slots the host arranged
+    /// in the lobby, frozen by the server at Start
+    /// (<see cref="SessionContext.SeatOrder"/>, "" for an empty slot). This runs a single time, in <c>_Ready</c>,
     /// and the roster is frozen server-side at Start, so the layout is identical on
     /// every client and FROZEN for the match: a later host promotion never re-seats
     /// anyone or moves a portal, and a process-death rejoiner reproduces the same
@@ -64,7 +63,7 @@ public partial class GameScene
         if (ctx == null)
             return;
 
-        // Server-authoritative, join-ordered, self-inclusive seating roster,
+        // Server-authoritative, self-inclusive seating roster in slot order,
         // captured once at Start (start_signaling) or rejoin (Identified.seat_order)
         // and identical on every client.
         var seatOrder = new List<string>(ctx.SeatOrder);
@@ -97,8 +96,8 @@ public partial class GameScene
 
         for (int peerSeat = 0; peerSeat < seatOrder.Count && peerSeat < 4; peerSeat++)
         {
-            if (peerSeat == localSeat)
-                continue;
+            if (peerSeat == localSeat || seatOrder[peerSeat].Length == 0)
+                continue; // ourselves, or an empty slot: stays a wall
             _state.Edges[SeatEdge[localSeat, peerSeat]] =
                 EdgeTarget.Portal(seatOrder[peerSeat]);
         }

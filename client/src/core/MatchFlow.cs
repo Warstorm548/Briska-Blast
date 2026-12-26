@@ -55,7 +55,7 @@ public partial class MatchFlow : Node
     public event Action<MatchFlowState, MatchFlowState>? StateChanged;
 
     /// <summary>Fired after a signaling event mutated the SessionContext roster
-    /// (Identified / PeerJoined / PeerLeft / HostChanged) — views re-render.</summary>
+    /// (Identified / PeerJoined / PeerLeft / SeatsChanged / HostChanged) — views re-render.</summary>
     public event Action? RosterChanged;
 
     /// <summary>Human-readable Preparing progress for the connecting screen,
@@ -97,6 +97,11 @@ public partial class MatchFlow : Node
     {
         if (State == MatchFlowState.InLobby)
         {
+            if (_lobbyConnectDeadlineMsec != 0 && Time.GetTicksMsec() >= _lobbyConnectDeadlineMsec)
+            {
+                FailFlow(LobbyConnectFailedMessage);
+                return;
+            }
             MaybePollLobby();
             return;
         }

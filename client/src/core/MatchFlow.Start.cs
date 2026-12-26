@@ -14,7 +14,7 @@ public partial class MatchFlow
     /// and bring the mesh up behind the connecting screen.</summary>
     private void OnStartSignaling(string gamemode, WinConditionDto winCondition,
         SpawnSettingsDto spawnSettings, LootSettingsDto lootSettings, int playerCount,
-        string[] peers, IceServerDto[] iceServers)
+        string[] peers, string[] seatOrder, IceServerDto[] iceServers)
     {
         // The transition gate rejects duplicates / late frames (only InLobby
         // may start), replacing the old `_transport != null` one-shot guard.
@@ -30,10 +30,10 @@ public partial class MatchFlow
         ctx.ApplyWinCondition(winCondition);
         ctx.ApplySpawnSettings(spawnSettings);
         ctx.ApplyLootSettings(lootSettings);
-        // `peers` is the server's authoritative, self-inclusive start-time
-        // roster ([host, …joiners] in join order) — identical on every client —
+        // The slots the server locked at Start — identical on every client —
         // frozen here for the Extended-mode portal layout (GameScene.BuildEdges).
-        ctx.SetSeatOrder(peers);
+        // A server predating slots sends none; `peers` is its join-order seating.
+        ctx.SetSeatOrder(seatOrder.Length > 0 ? seatOrder : peers);
 
         _prepareDeadlineMsec = Time.GetTicksMsec() + PrepareTimeoutMsec;
 
@@ -52,13 +52,15 @@ public partial class MatchFlow
     /// mid-match re-identify) it refreshes the roster snapshot. On a rejoin it
     /// is the moment the frozen seating + TURN credentials arrive — the rejoin
     /// path's equivalent of <c>start_signaling</c> — so the mesh starts here.</summary>
-    private void OnIdentified(string hostId, string[] peers, string[] seatOrder,
-        bool isHost, Dictionary<string, string> usernames, IceServerDto[] iceServers)
+    private void OnIdentified(string hostId, string[] peers, Dictionary<string, int> seats, int seatsRev,
+        string[] seatOrder, bool isHost, Dictionary<string, string> usernames, IceServerDto[] iceServers)
     {
         var ctx = SessionContext.Instance;
         ctx.MergeUsernames(usernames);
         ctx.HostPlayerId = hostId;
         RebuildRoster(ctx, hostId, peers);
+        _lobbyConnectDeadlineMsec = 0; // we made it in
+        ctx.SetSeats(seats, seatsRev);
 
         // First identify of a Preparing entered without start_signaling
         // (Transport not yet built): a process-death rejoin, or the lobby

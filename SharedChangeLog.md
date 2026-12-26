@@ -13,6 +13,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.8.0] — 2026-12-25
+
+### Added
+
+- `SetSeatRequest` (`player_id`, `secret_token`, `target_player_id`, `seat`) for the
+  host's lobby slot control, and `MAX_SEATS` (4).
+- `SessionPollResponse.seats`, player_id → slot (1 = P1 … 4 = P4). Defaults to empty.
+- `SessionPollResponse.seats_rev`, the revision of that map. Defaults to 0.
+
+---
+
 ## [0.7.1] — 2026-09-08
 
 ### Changed

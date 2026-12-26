@@ -47,7 +47,15 @@ public partial class MatchFlow
         if (!result.Ok || result.Value is not { } info)
             return;
         if (info.Status is not ("starting" or "active"))
+        {
+            // Heal a missed seats_changed.
+            if (info.Seats is { Count: > 0 } seats)
+            {
+                SessionContext.Instance.SetSeats(seats, info.SeatsRev);
+                RosterChanged?.Invoke();
+            }
             return;
+        }
 
         RecoverMissedStart(info);
     }

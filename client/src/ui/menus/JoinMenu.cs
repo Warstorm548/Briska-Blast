@@ -74,7 +74,6 @@ public partial class JoinMenu : Control
             "not_found" => "No session with that code.",
             "session_full" => "That session is full.",
             "cannot_join_own_session" => "You're already hosting that session.",
-            "already_joined" => "You've already joined that session.",
             _ => $"Could not join: {result.ErrorCode}",
         };
         SetBusy(false, message);

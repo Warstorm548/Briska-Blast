@@ -28,6 +28,8 @@ public partial class SignalingClient
                     Identified?.Invoke(
                         Str(root, "host_player_id"),
                         ReadStrings(root, "peers"),
+                        ReadIntMap(root, "seats"),
+                        IntProp(root, "seats_rev"),
                         ReadStrings(root, "seat_order"),
                         root.GetProperty("is_host").GetBoolean(),
                         ReadStringMap(root, "usernames"),
@@ -35,6 +37,9 @@ public partial class SignalingClient
                     break;
                 case "peer_joined":
                     PeerJoined?.Invoke(Str(root, "player_id"), Str(root, "username"));
+                    break;
+                case "seats_changed":
+                    SeatsChanged?.Invoke(ReadIntMap(root, "seats"), IntProp(root, "seats_rev"));
                     break;
                 case "peer_left":
                     PeerLeft?.Invoke(Str(root, "player_id"), Str(root, "reason"));
@@ -62,6 +67,7 @@ public partial class SignalingClient
                         ReadLootSettings(root, "loot_settings"),
                         root.GetProperty("player_count").GetInt32(),
                         ReadStrings(root, "peers"),
+                        ReadStrings(root, "seat_order"),
                         ReadIceServers(root));
                     break;
                 case "session_ended":

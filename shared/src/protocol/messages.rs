@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use std::collections::HashMap;
+
 use crate::types::gamemode::GameMode;
 use crate::types::loot_settings::LootSettings;
 use crate::types::session::SessionStatus;
@@ -11,6 +13,10 @@ use crate::types::win_condition::WinCondition;
 /// authoritative `/register` + `/me/username` validation, so the client-side UX
 /// limit and the server's trust-boundary check can never drift apart.
 pub const MAX_USERNAME_LEN: usize = 20;
+
+/// Player slots in a lobby (P1–P4). All four are always usable, whatever the
+/// session's `player_count`, so two players may sit side by side.
+pub const MAX_SEATS: u8 = 4;
 
 /// Sent by the launcher on every boot. `prior_*` are present when the launcher
 /// has a cached identity for this channel — the server reuses the existing
@@ -117,6 +123,13 @@ pub struct SessionPollResponse {
     pub player_count: u8,
     pub current_player_count: u8,
     pub joiner_player_ids: Vec<String>,
+    /// player_id → slot number (1 = P1 … 4 = P4). Lets a lobby that missed a
+    /// `seats_changed` broadcast correct itself on its next poll.
+    #[serde(default)]
+    pub seats: HashMap<String, u8>,
+    /// Revision of `seats`; a client ignores a map older than the one it has.
+    #[serde(default)]
+    pub seats_rev: u64,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -139,4 +152,15 @@ pub struct TransferHostRequest {
     pub player_id: String,
     pub secret_token: String,
     pub new_host_player_id: String,
+}
+
+/// Host moves a player (possibly themselves) to a slot. Lobby only. If the slot
+/// is taken the two players swap.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct SetSeatRequest {
+    pub player_id: String,
+    pub secret_token: String,
+    pub target_player_id: String,
+    /// 1 = P1 … 4 = P4.
+    pub seat: u8,
 }

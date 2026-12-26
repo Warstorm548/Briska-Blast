@@ -62,6 +62,8 @@ pub async fn get_session(
         player_count: session.player_count,
         current_player_count,
         joiner_player_ids,
+        seats: session.seats,
+        seats_rev: session.seats_rev,
     }))
 }
 
@@ -104,13 +106,23 @@ pub async fn close_session(
         .await
         .map_err(|e| AppError::Internal(e.to_string()))?;
 
-    // The fifth and only non-broadcasting end path (the other four funnel through
-    // `session_ops::announce_session_end`). Chat still has to be told, or a host
+    // The one end path that doesn't funnel through
+    // `session_ops::announce_session_end`, because it must not notify the caller. Chat still has to be told, or a host
     // closing their session from the API would strand its transcript until the
     // orphan sweep caught it. Release the pooled connection first — the teardown
     // takes its own.
     drop(conn);
     crate::chat::transcript::on_session_end(&state, &code).await;
+    // Tell everyone else it is over, or they would sit in a dead lobby. The host
+    // is skipped: they asked for this, and their game is already leaving.
+    state
+        .signal_hub
+        .broadcast(
+            &code,
+            ServerMsg::SessionEnded { reason: "host_closed" },
+            Some(&body.player_id),
+        )
+        .await;
 
     tracing::info!("player {} closed session {}", body.player_id, code);
 

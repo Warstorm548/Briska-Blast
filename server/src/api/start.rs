@@ -3,7 +3,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     Json,
 };
-use deadpool_redis::redis::{AsyncCommands, Script};
+use deadpool_redis::redis::AsyncCommands;
 use serde::Deserialize;
 use shared::protocol::messages::StartSessionRequest;
 use std::collections::HashSet;
@@ -15,7 +15,7 @@ use crate::{
     signaling::ServerMsg,
     state::AppState,
 };
-use super::{client_ip, validate_player, Session};
+use super::{client_ip, seats::seat_script, validate_player, Session};
 
 // Atomic transition Waiting → Starting. Equivalent to a Redis
 // WATCH/MULTI/EXEC CAS, but expressed as a single Lua script so the
@@ -23,8 +23,8 @@ use super::{client_ip, validate_player, Session};
 // other commands interleaving — same atomicity guarantee as the join
 // handler.
 //
-// We pass `expected_joiner_count` so the script can detect a concurrent
-// /join that landed between our Rust-side WS-ready check and the
+// We pass the expected joiner ids so the script can detect a concurrent
+// /join or lobby departure that landed between our Rust-side WS-ready check and the
 // transaction. On mismatch the script returns `conflict` and Rust
 // retries the whole flow (re-reading the session and re-running the
 // WS-ready check against the fresh state).
@@ -32,7 +32,9 @@ use super::{client_ip, validate_player, Session};
 // KEYS[1] = session key
 // ARGV[1] = expected host player_id
 // ARGV[2] = gamemode min_players (host included)
-// ARGV[3] = expected joiner count (len of session.joiners at WS-ready time)
+// ARGV[3] = expected joiner ids at WS-ready time, comma-joined in join order.
+//           Ids rather than a count, so one player leaving and another joining
+//           in between is still caught.
 // ARGV[4] = session TTL in seconds
 const START_SCRIPT: &str = r#"
 local raw = redis.call('GET', KEYS[1])
@@ -50,28 +52,37 @@ local current = 1 + #session.joiners
 if current < tonumber(ARGV[2]) then
   return cjson.encode({result = 'below_min_players'})
 end
-if #session.joiners ~= tonumber(ARGV[3]) then
+local joiner_ids = {}
+for i, j in ipairs(session.joiners) do
+  joiner_ids[i] = j.player_id
+end
+if table.concat(joiner_ids, ',') ~= ARGV[3] then
   return cjson.encode({result = 'conflict'})
 end
 session.status = 'starting'
--- Freeze the seating roster ([host, ...joiners] in join order) at the instant
--- of Start. Nothing mutates session.seat_order afterwards, so a later host
+-- Freeze the lobby's slots at the instant of Start: index 1 = P1, '' for a slot
+-- nobody holds, up to the highest slot in use. Nothing mutates session.seat_order afterwards, so a later host
 -- promotion (which reorders joiners/host_player_id) leaves the original seating
--- intact for every client, including a rejoiner. Mirrors `session_members` in
--- the Rust StartSignaling broadcast.
-local seat_order = {session.host_player_id}
-for i = 1, #session.joiners do
-  seat_order[#seat_order + 1] = session.joiners[i].player_id
+-- intact for every client, including a rejoiner.
+ensure_seats(session)
+local highest = 0
+for _, seat in pairs(session.seats) do
+  if seat > highest then highest = seat end
+end
+local seat_order = {}
+for i = 1, highest do
+  seat_order[i] = seat_holder(session, i) or ''
 end
 session.seat_order = seat_order
-redis.call('SET', KEYS[1], cjson.encode(session), 'EX', tonumber(ARGV[4]))
-return cjson.encode({result = 'ok'})
+session.last_seats = {}
+redis.call('SET', KEYS[1], encode_session(session), 'EX', tonumber(ARGV[4]))
+return cjson.encode({result = 'ok', seat_order = seat_order})
 "#;
 
 #[derive(Deserialize)]
 #[serde(tag = "result", rename_all = "snake_case")]
 enum StartOutcome {
-    Ok,
+    Ok { seat_order: Vec<String> },
     NotFound,
     NotHost,
     NotInWaiting,
@@ -108,7 +119,7 @@ pub async fn start_session(
     let key = format!("session:{}", code);
 
     // Optimistic retry loop. The Lua script rejects the transition on
-    // joiner-count mismatch (a concurrent /join landed); we re-read and
+    // joiner mismatch (a concurrent /join or leave landed); we re-read and
     // re-check WS-readiness against the new snapshot.
     for _attempt in 0..MAX_START_RETRIES {
         // Read the current snapshot. Used for the WS-ready check (which
@@ -122,7 +133,7 @@ pub async fn start_session(
             .map_err(|e| AppError::Internal(e.to_string()))?;
 
         // WS-ready check uses this snapshot's member list. The Lua's
-        // expected-joiner-count guard is what protects us from a join
+        // expected-joiners guard is what protects us from a join
         // landing between this check and the commit.
         let ws_members: HashSet<String> = state
             .signal_hub
@@ -140,14 +151,19 @@ pub async fn start_session(
         }
 
         let (min_players, _max) = gamemode::bounds_for(session.gamemode);
-        let expected_joiner_count = session.joiners.len();
+        let expected_joiners = session
+            .joiners
+            .iter()
+            .map(|j| j.player_id.as_str())
+            .collect::<Vec<_>>()
+            .join(",");
 
-        let script = Script::new(START_SCRIPT);
+        let script = seat_script(START_SCRIPT);
         let result_json: String = script
             .key(&key)
             .arg(&body.player_id)
             .arg(min_players)
-            .arg(expected_joiner_count)
+            .arg(expected_joiners)
             .arg(state.config.session_ttl_secs)
             .invoke_async(&mut *conn)
             .await
@@ -157,7 +173,7 @@ pub async fn start_session(
             .map_err(|e| AppError::Internal(format!("malformed start lua result: {e}")))?;
 
         match outcome {
-            StartOutcome::Ok => {
+            StartOutcome::Ok { seat_order } => {
                 // Redis work is done for good on this path — return the pooled
                 // connection now rather than holding it across the external
                 // TURN mint (an HTTPS round-trip, up to 5s) and the broadcast.
@@ -210,6 +226,7 @@ pub async fn start_session(
                             loot_settings: session.loot_settings,
                             player_count: session.player_count,
                             peers: session_members,
+                            seat_order,
                             ice_servers,
                         },
                         None,

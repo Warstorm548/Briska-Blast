@@ -194,7 +194,18 @@ curl -s -X POST http://localhost:25919/join \
 
 **Host trying to join their own session → 409 cannot_join_own_session.**
 
-**Existing joiner trying to join again → 409 already_joined.**
+**Existing joiner joining again → 200**, keeping their slot (lobby only).
+
+**Moving a player to a slot (host only; swaps if taken) → 204:**
+```bash
+curl -s -X POST http://localhost:25919/session/K9M2XP/seat \
+  -H "Content-Type: application/json" \
+  -H "X-Launcher-Version: 0.5.0" \
+  -H "X-Game-Version: 0.5.0" \
+  -d '{"player_id":"HOST_ID","secret_token":"HOST_TOKEN","target_player_id":"PLAYER2_ID","seat":3}' -i
+curl -s http://localhost:25919/session/K9M2XP | jq .seats
+```
+Non-host → 401. Slot outside 1–4 → 400 `invalid_seat`. After Start → 409 `session_already_active`.
 
 **Starting a session by a non-host → 409 session_not_startable:**
 ```bash

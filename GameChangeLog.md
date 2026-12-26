@@ -9,6 +9,38 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.39.0] — 2026-12-25
+
+**The host can arrange who sits where, with a live diagram for everyone.**
+
+### Added
+
+- **Slot diagram** in the lobby: P1 bottom, P2 top, P3 left, P4 right, with player names
+  and arrows for every portal. Your own box glows; empty slots are dimmed.
+- **Slot drop-downs** in Connected Players, for the host. Choosing a taken slot swaps the
+  two players. Everyone else sees a label.
+- **Leave Session for the host.** The lowest slot takes over as host. "Cancel Session"
+  still closes the lobby for everyone.
+
+### Changed
+
+- Portals follow the lobby slots instead of join order. Two players can sit side by side;
+  an empty slot is a wall.
+- If you lose connection in the lobby you rejoin automatically, in your old slot if nobody
+  took it.
+- If the game can't connect to a lobby within 10 seconds, it returns to the menu with
+  "Connection failed. Please try again in a few minutes."
+- Drop-down lists everywhere match the menu theme.
+
+### Fixed
+
+- Players are returned to the menu when the host cancels the session, instead of being left
+  in a dead lobby.
+
+Requires server 0.38.0.
+
+---
+
 ## [0.38.1] — 2026-12-24
 
 **Balls now always enter at the edge of your screen.** With a distant player, balls used

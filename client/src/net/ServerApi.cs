@@ -73,6 +73,11 @@ public sealed class ServerApi
         SendNoContent(HttpMethod.Post, $"session/{code}/host",
             new TransferHostRequest(playerId, secretToken, newHostPlayerId));
 
+    public Task<ApiResult<bool>> SetSeatAsync(
+        string code, string playerId, string secretToken, string targetPlayerId, int seat) =>
+        SendNoContent(HttpMethod.Post, $"session/{code}/seat",
+            new SetSeatRequest(playerId, secretToken, targetPlayerId, seat));
+
     // ---- internals ----
 
     private async Task<ApiResult<TResp>> SendJson<TReq, TResp>(

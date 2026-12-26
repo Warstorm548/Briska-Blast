@@ -113,7 +113,11 @@ while still in the lobby) is logged and ignored. There are no per-scene
   unreachable), plus an early fail once every expected peer resolved and any
   failed. Failure lands on the main menu with a read-once reason
   (`TakeFlowError`).
-- **Lobby safety-net poll.** `start_signaling` is a best-effort broadcast; a
+- **Lobby reconnect.** A lobby drop frees the player's place at once, so the
+  re-dial is refused with `4403`. `RejoinLobby` answers by calling `/join` and
+  reconnecting the same `SignalingClient`, so the lobby screen and chat survive.
+- **Lobby safety-net poll.** It also adopts the poll's `seats`, healing a missed
+  `seats_changed`. `start_signaling` is a best-effort broadcast; a
   client whose WS is mid-reconnect at Start misses it. While `InLobby`,
   MatchFlow polls `GET /session/:code` every **7s** (a 4-player lobby behind
   one NAT stays under the shared 60/min per-IP session limiter). If the

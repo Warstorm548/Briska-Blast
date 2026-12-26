@@ -32,12 +32,13 @@ Once WebRTC peer connections are established, the server is **not** in the game-
 | `/session/{code}` | DELETE | token (host) | Explicit session teardown — frees the code immediately |
 | `/session/{code}/start` | POST | token (host) | Transition lobby Waiting → Starting and trigger signaling |
 | `/session/{code}/host` | POST | token (host) | Voluntarily hand the host role to a listed joiner (Waiting only); broadcasts `HostChanged` |
+| `/session/{code}/seat` | POST | token (host) | Move `target_player_id` to `seat` (1–4), swapping if taken (Waiting only); broadcasts `SeatsChanged` |
 
 All authenticated POSTs carry `player_id` + `secret_token` in the JSON body. Token validation: SHA-256 of the supplied token compared against `player:<id>:token_hash` in Redis. A request whose creds no longer match a stored hash gets `401 unauthorized`; the launcher self-heals by re-registering (see below).
 
 **ID allocation & reuse.** `/register` first tries to reuse the caller's `prior_player_id` + `prior_secret_token` when they still validate. Otherwise it allocates a fresh number: it pops the **lowest** entry from the `player:freelist` sorted set (`ZPOPMIN`) if the pool is non-empty, else increments the monotonic `player:counter` (`INCR`). `player:counter` is never decremented, so issued-id totals keep climbing even as numbers are recycled. A number re-enters the pool only when an admin deletes that user via **`POST /admin/users/delete`** (admin listener), which wipes the player's `token_hash` / `username` / `dev_flag` keys and `ZADD`s the freed number back. The reissued id always carries a brand-new secret. A still-active player whose id was deleted gets `401` on their next authenticated call and is re-registered by the launcher onto a fresh id.
 
-`/host`, `/join`, `/session/{code}/start`, and `/session/{code}/host` are version-gated — see [Version Enforcement](#version-enforcement) below. `/ws/session/{code}` is not — clients are already gated by the REST step they used to learn the code.
+`/host`, `/join`, `/session/{code}/start`, `/session/{code}/host`, and `/session/{code}/seat` are version-gated — see [Version Enforcement](#version-enforcement) below. `/ws/session/{code}` is not — clients are already gated by the REST step they used to learn the code.
 
 ## WebSocket Endpoint
 
@@ -70,7 +71,18 @@ Close codes (4xxx, app-defined):
 
 After `Identified`, the client and server exchange the messages documented in `server/src/signaling/protocol.rs` (`ClientMsg` for incoming, `ServerMsg` for outgoing). The server attests `from` on every relayed message based on the authenticated WS connection — clients cannot forge a `from` field.
 
-Lobby lifecycle frames (server → client): `PeerJoined { player_id, username }` (`username` empty when none is on file), `PeerLeft { reason }` (`"disconnect"` for a dropped socket, `"leave"` for a deliberate `Leave`), `HostChanged { player_id }` (host role moved — currently only via a voluntary `/session/{code}/host` transfer), `SessionEnded { reason }`, and `Kicked { reason }`.
+Lobby lifecycle frames (server → client): `PeerJoined { player_id, username }` (`username` empty when none is on file), `PeerLeft { reason }` (`"disconnect"` for a dropped socket, `"leave"` for a deliberate `Leave`), `HostChanged { player_id }` (a voluntary `/session/{code}/host` transfer, or the host left), `SeatsChanged { seats, seats_rev }`, `SessionEnded { reason }`, and `Kicked { reason }`.
+
+### Lobby slots
+
+`seats` maps `player_id` → slot (1 = P1 … 4 = P4) and is always sent whole: on `SeatsChanged`, `Identified` and `GET /session/{code}`. The rules live in one set of Lua helpers (`SEATS_LUA` in `server/src/api/seats.rs`) that every script seating or unseating someone shares:
+
+- A joiner gets the slot they last held if it is still free, otherwise the lowest free one. `last_seats` on the session holds that note; filling a slot by any route erases it.
+- **There are no grace timers in a lobby.** A `Leave` and a dropped socket are the same thing (`leave_lobby` in `session_ops.rs`): the player is removed and the slot freed. A client that dropped is answered `4403` when it re-dials, and rejoins with `POST /join`.
+- **The one exception is a player who never arrives.** `/join` holds a slot before the player has a socket, so if they have not identified within 10 seconds (`ARRIVAL_GRACE_SECS`) the slot is freed. The client gives up on the same deadline and shows "Connection failed" itself, since there is no socket to tell it over.
+- `seats_rev` goes up with every write of `seats` and travels with every copy. Clients ignore a map with a lower revision than the one they hold.
+- If the departing player was host, the connected player in the lowest slot is promoted. If nobody else is connected the session ends.
+- `/start` freezes the slots into `seat_order` (index 0 = P1, `""` for an empty slot), sent on `StartSignaling` and to rejoiners on `Identified`.
 
 Mid-match drop: `ReconnectCountdown { player_id, remaining_secs }` is broadcast at the drop and every 15s while the slot is held (`COUNTDOWN_SYNC_INTERVAL` in `server/src/signaling/ws/disconnect.rs`). It is the real deadline, and the server owns that clock; `grace_secs` on `PeerReconnecting` / `HostReconnecting` is only how long to show an overlay. Resolved by `PeerJoined`, `PeerLeft { reason: "reconnect_timeout" }` or `SessionEnded`.
 
