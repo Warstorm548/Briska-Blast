@@ -18,6 +18,11 @@ public partial class SessionLobby : Control
     private HBoxContainer[] _slots = null!;
     private Label _status = null!;
 
+    // The slot move we asked the server for and have not seen happen yet. Every
+    // drop-down is locked meanwhile: a move can swap two players, so a second pick
+    // would be judged against slots that are about to change.
+    private (string PlayerId, int Seat)? _pendingMove;
+
     // The signaling instance this scene subscribed to for pure-UI events.
     // Captured (not re-read from MatchFlow) so _ExitTree unsubscribes from the
     // same object even after a teardown already nulled MatchFlow.Signaling.
@@ -187,15 +192,19 @@ public partial class SessionLobby : Control
             return;
 
         ShowStatus("");
+        _pendingMove = (target, seat);
+        Render();
         var result = await ctx.Api.SetSeatAsync(
             ctx.SessionCode, ctx.PlayerId, ctx.SecretToken, target, seat);
         // Success → the server broadcasts seats_changed, which re-renders every
-        // client. Refused → put the picker back to what the server still has.
+        // client and unlocks the pickers. Refused → unlock them now, back on what
+        // the server still has.
         if (!result.Ok)
             Callable.From(() =>
             {
                 if (!IsInsideTree())
                     return;
+                _pendingMove = null;
                 ShowStatus($"Could not change slot: {result.ErrorCode}");
                 Render();
             }).CallDeferred();
@@ -212,6 +221,15 @@ public partial class SessionLobby : Control
         GetNode<Label>("%ModeValue").Text =
             string.IsNullOrEmpty(ctx.GameMode) ? "—" : ctx.GameMode;
         GetNode<Label>("%MaxPlayersValue").Text = ctx.MaxPlayers.ToString();
+
+        // The move is over once the server's slots show it, or once it no longer
+        // can happen: that player left (slot 0), or we are not the host any more.
+        if (_pendingMove is { } move)
+        {
+            int currentSeat = ctx.SeatOf(move.PlayerId);
+            if (currentSeat == move.Seat || currentSeat == 0 || !ctx.LocalPlayerIsHost)
+                _pendingMove = null;
+        }
 
         // Rows follow players, not slots, so a row never jumps when the host moves
         // someone. The rows left over list the slots nobody holds, lowest first.
@@ -234,8 +252,11 @@ public partial class SessionLobby : Control
             seatLabel.Visible = !canPick;
             var picker = slot.GetNode<OptionButton>("SeatPicker");
             picker.Visible = canPick;
+            picker.Disabled = _pendingMove != null;
+            // The row being moved keeps showing the choice the host just made.
+            int shownSeat = _pendingMove is { } pending && pending.PlayerId == pid ? pending.Seat : seat;
             if (canPick)
-                picker.Select(picker.GetItemIndex(seat)); // does not raise ItemSelected
+                picker.Select(picker.GetItemIndex(shownSeat)); // does not raise ItemSelected
 
             slot.Modulate = new Color(1f, 1f, 1f, slotUsed ? 1f : 0.5f);
 
