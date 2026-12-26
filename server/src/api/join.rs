@@ -46,16 +46,20 @@ end
 if session.host_player_id == ARGV[1] then
   return cjson.encode({result = 'is_host'})
 end
+local existing = nil
 for _, j in ipairs(session.joiners) do
   if j.player_id == ARGV[1] then
-    return cjson.encode({result = 'ok', session = session})
+    existing = j
+    break
   end
 end
-local current = 1 + #session.joiners
-if current >= session.player_count then
-  return cjson.encode({result = 'session_full', capacity = session.player_count})
+if not existing then
+  local current = 1 + #session.joiners
+  if current >= session.player_count then
+    return cjson.encode({result = 'session_full', capacity = session.player_count})
+  end
+  table.insert(session.joiners, {player_id = ARGV[1], joined_at_ms = tonumber(ARGV[2])})
 end
-table.insert(session.joiners, {player_id = ARGV[1], joined_at_ms = tonumber(ARGV[2])})
 ensure_seats(session)
 redis.call('SET', KEYS[1], encode_session(session), 'EX', tonumber(ARGV[3]))
 return cjson.encode({result = 'ok', session = session})

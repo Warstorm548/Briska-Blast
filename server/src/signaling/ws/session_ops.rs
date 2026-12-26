@@ -337,6 +337,12 @@ return cjson.encode({
             tracing::info!("ws: lobby {} closed (last player {} left)", code, player_id);
         }
         LeaveOutcome::Left { seats, seats_rev, new_host } => {
+            // They may have reconnected between the check above and the script, and
+            // would now be watching a lobby they are not in. Drop that connection:
+            // their client re-dials, is told it has no place, and joins again.
+            if state.signal_hub.disconnect(code, player_id).await {
+                tracing::info!("ws: {} reconnected to {} mid-removal, dropped to rejoin", player_id, code);
+            }
             broadcast_peer_left(state, code, player_id, explicit_leave).await;
             if let Some(new_host) = new_host {
                 tracing::info!("ws: lobby {} host {} left, {} promoted", code, player_id, new_host);

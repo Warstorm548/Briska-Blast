@@ -163,6 +163,19 @@ impl SignalHub {
         removed
     }
 
+    /// Drop `player_id`'s current connection, if any. Its handler ends when it sees
+    /// the channel close, and the client re-dials as after any lost connection.
+    /// Returns whether there was one.
+    pub async fn disconnect(&self, code: &str, player_id: &str) -> bool {
+        let mut rooms = self.rooms.write().await;
+        let Some(room) = rooms.get_mut(code) else { return false };
+        let removed = room.senders.remove(player_id).is_some();
+        if room.senders.is_empty() {
+            rooms.remove(code);
+        }
+        removed
+    }
+
     /// Push a message to a single player. Returns true if delivered
     /// (sender exists and channel still open), false otherwise.
     pub async fn send_to(&self, code: &str, player_id: &str, msg: ServerMsg) -> bool {
@@ -432,6 +445,21 @@ mod tests {
         // An empty cache entry reads as None, so identify's mint-on-miss fires.
         hub.set_ice_servers("ABC", Vec::new()).await;
         assert!(hub.ice_servers("ABC").await.is_none());
+    }
+
+    #[tokio::test]
+    async fn disconnect_closes_only_that_players_channel() {
+        let hub = SignalHub::default();
+        let (conn, mut gone) = hub.join_room("ABC", "1").await;
+        let (_, mut stays) = hub.join_room("ABC", "2").await;
+
+        assert!(hub.disconnect("ABC", "1").await);
+        assert!(gone.recv().await.is_none(), "the handler must see the channel close");
+        assert!(!hub.leave_room("ABC", "1", conn).await, "its own cleanup finds nothing");
+        assert!(!hub.disconnect("ABC", "1").await);
+
+        hub.broadcast("ABC", ServerMsg::MatchStarted {}, None).await;
+        assert!(stays.recv().await.is_some());
     }
 
     #[tokio::test]

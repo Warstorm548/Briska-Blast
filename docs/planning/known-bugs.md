@@ -376,7 +376,8 @@ resurfaces unintentionally later.
 - **Symptom:** after "Promote to Host", the old host leaving closed the lobby. In a match,
   the new host dropping was treated as an ordinary player, so nobody was promoted.
 - **Cause:** each connection remembered who was host when it opened. The host is now read
-  from the session at the moment someone leaves (`leave_lobby`).
+  from the session at the moment someone leaves, in a lobby or a match. `leave_lobby` does
+  the check for both, then hands a live match over to the match disconnect rules.
 
 ## ✅ Cancelling a session strands the other players
 
