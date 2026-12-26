@@ -59,6 +59,7 @@ public partial class MatchFlow
         ctx.MergeUsernames(usernames);
         ctx.HostPlayerId = hostId;
         RebuildRoster(ctx, hostId, peers);
+        _lobbyConnectDeadlineMsec = 0; // we made it in
         ctx.SetSeats(seats, seatsRev);
 
         // First identify of a Preparing entered without start_signaling

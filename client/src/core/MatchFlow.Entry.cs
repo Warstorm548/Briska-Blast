@@ -30,8 +30,19 @@ public partial class MatchFlow
         // First safety-net poll one interval out — the WS broadcast is the
         // normal path; the poll only exists to catch a missed one.
         _nextLobbyPollMsec = Time.GetTicksMsec() + LobbyPollIntervalMsec;
+        _lobbyConnectDeadlineMsec = Time.GetTicksMsec() + LobbyConnectTimeoutMsec;
         OpenSignaling(SessionContext.Instance);
     }
+
+    /// <summary>How long we have to get connected after /host or /join. The server
+    /// frees a joiner's slot on the same deadline (<c>ARRIVAL_GRACE_SECS</c>), but it
+    /// cannot message someone who never connected, so we tell the player here.</summary>
+    private const ulong LobbyConnectTimeoutMsec = 10_000;
+    private const string LobbyConnectFailedMessage =
+        "Connection failed. Please try again in a few minutes.";
+    /// <summary>When the attempt to get into the lobby is given up, or 0 once
+    /// connected. A connection lost later is the reconnect loop's business.</summary>
+    private ulong _lobbyConnectDeadlineMsec;
 
     /// <summary>Rejoin a live match (process-death recovery): open a fresh
     /// signaling socket and converge into Preparing behind the connecting

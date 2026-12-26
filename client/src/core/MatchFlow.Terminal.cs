@@ -42,6 +42,9 @@ public partial class MatchFlow
             4404 when IsRejoin => "That match no longer exists.",
             4404 when State == MatchFlowState.InLobby => "That session has closed.",
             1000 => "Disconnected from session.",
+            // Below 4000 is a transport failure, not the server turning us away.
+            < 4000 when State == MatchFlowState.InLobby && _lobbyConnectDeadlineMsec != 0
+                => LobbyConnectFailedMessage,
             _ => $"Connection closed ({code}).",
         };
         FailFlow(msg);
@@ -56,6 +59,9 @@ public partial class MatchFlow
         var code = ctx.SessionCode;
         var signaling = Signaling;
         Log.Info("match.flow", $"lobby place was freed while disconnected — rejoining {code}.");
+        // Repeated attempts share one deadline, so they cannot go on forever.
+        if (_lobbyConnectDeadlineMsec == 0)
+            _lobbyConnectDeadlineMsec = Time.GetTicksMsec() + LobbyConnectTimeoutMsec;
 
         var result = await ctx.Api.JoinAsync(code, ctx.PlayerId, ctx.SecretToken);
         Callable.From(() =>

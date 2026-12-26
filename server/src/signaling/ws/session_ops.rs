@@ -93,6 +93,34 @@ pub(crate) fn spawn_ready_barrier(state: AppState, code: String) {
     });
 }
 
+/// How long after `/join` a player has to open their connection. The client gives
+/// up on the same deadline and tells the player (`MatchFlow.LobbyConnectTimeoutMsec`),
+/// since a player who never connected is one the server cannot message.
+const ARRIVAL_GRACE_SECS: u64 = 10;
+
+/// Free the place `/join` just gave out if its player never connects. This is the
+/// only timer in a lobby, and it never touches anyone who made it in: a connected
+/// player is left alone, and one who connected and left again is already gone.
+///
+/// `joined_at_ms` ties the check to this one join, so it cannot evict a player who
+/// has joined again since and is still on their way.
+pub(crate) fn spawn_arrival_check(
+    state: AppState,
+    code: String,
+    player_id: String,
+    joined_at_ms: u64,
+) {
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(ARRIVAL_GRACE_SECS)).await;
+        if state.signal_hub.room_members(&code).await.contains(&player_id) {
+            return;
+        }
+        if let Err(e) = leave_lobby(&state, &code, &player_id, false, Some(joined_at_ms)).await {
+            tracing::warn!("ws: arrival check failed for {} in {}: {}", player_id, code, e);
+        }
+    });
+}
+
 /// Atomic `starting → active` status flip, the Redis half of the barrier
 /// resolving. A Lua CAS modeled on `/start`'s `START_SCRIPT`: the read,
 /// status check, and write happen as one Redis operation, so a concurrent
@@ -229,16 +257,21 @@ pub(super) enum LobbyExit {
 ///
 /// Atomic for the same reason as the rest of this file: `/start` can land at any
 /// moment, and then the match rules must win.
+///
+/// `only_join` limits the exit to a joiner still holding the place that one `/join`
+/// gave them (see [`spawn_arrival_check`]); `None` removes the player regardless.
 pub(super) async fn leave_lobby(
     state: &AppState,
     code: &str,
     player_id: &str,
     explicit_leave: bool,
+    only_join: Option<u64>,
 ) -> Result<LobbyExit, String> {
     // KEYS[1] = session key
     // ARGV[1] = departing player_id
     // ARGV[2] = JSON array of the other currently-connected player_ids
     // ARGV[3] = session TTL seconds
+    // ARGV[4] = joined_at_ms the player must still have, or '' for no condition
     const LEAVE_LOBBY_SCRIPT: &str = r#"
 local raw = redis.call('GET', KEYS[1])
 if not raw then
@@ -251,6 +284,17 @@ end
 ensure_seats(session)
 if not session.seats[ARGV[1]] then
   return cjson.encode({result = 'gone'})
+end
+if ARGV[4] ~= '' then
+  local same_join = false
+  for _, j in ipairs(session.joiners) do
+    if j.player_id == ARGV[1] and j.joined_at_ms == tonumber(ARGV[4]) then
+      same_join = true
+    end
+  end
+  if not same_join then
+    return cjson.encode({result = 'gone'})
+  end
 end
 local connected = {}
 for _, pid in ipairs(cjson.decode(ARGV[2])) do
@@ -322,6 +366,7 @@ return cjson.encode({
         .arg(player_id)
         .arg(connected_json)
         .arg(state.config.session_ttl_secs)
+        .arg(only_join.map(|ms| ms.to_string()).unwrap_or_default())
         .invoke_async(&mut *conn)
         .await
         .map_err(|e| e.to_string())?;
@@ -337,6 +382,12 @@ return cjson.encode({
             tracing::info!("ws: lobby {} closed (last player {} left)", code, player_id);
         }
         LeaveOutcome::Left { seats, seats_rev, new_host } => {
+            if only_join.is_some() {
+                tracing::info!(
+                    "ws: {} joined {} but never connected within {}s, slot freed",
+                    player_id, code, ARRIVAL_GRACE_SECS
+                );
+            }
             // They may have reconnected between the check above and the script, and
             // would now be watching a lobby they are not in. Drop that connection:
             // their client re-dials, is told it has no place, and joins again.

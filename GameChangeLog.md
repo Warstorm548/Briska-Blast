@@ -28,6 +28,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   an empty slot is a wall.
 - If you lose connection in the lobby you rejoin automatically, in your old slot if nobody
   took it.
+- If the game can't connect to a lobby within 10 seconds, it returns to the menu with
+  "Connection failed. Please try again in a few minutes."
 - Drop-down lists everywhere match the menu theme.
 
 ### Fixed

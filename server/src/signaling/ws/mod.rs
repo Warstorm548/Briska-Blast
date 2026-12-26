@@ -19,6 +19,8 @@ mod session_ops;
 /// The ready-barrier grace valve, re-exported for `/start` (the barrier is
 /// seeded and armed there, but resolves in this module's frame handling).
 pub(crate) use session_ops::spawn_ready_barrier;
+/// Likewise for `/join`: armed there, but it ends in this module's lobby exit.
+pub(crate) use session_ops::spawn_arrival_check;
 
 use axum::{
     extract::{
@@ -336,7 +338,7 @@ async fn handle_socket(mut socket: WebSocket, code: String, state: AppState) {
     }
 
     // A lobby has its own, timer-free rules, and decides for itself who is host.
-    let is_host = match leave_lobby(&state, &code, &player_id, explicit_leave).await {
+    let is_host = match leave_lobby(&state, &code, &player_id, explicit_leave, None).await {
         Ok(LobbyExit::Handled) => {
             tracing::info!("ws: player {} disconnected from session {}", player_id, code);
             return;

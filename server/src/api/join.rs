@@ -10,6 +10,7 @@ use std::net::SocketAddr;
 
 use crate::{
     error::{AppError, Result},
+    signaling::ws::spawn_arrival_check,
     state::AppState,
 };
 use super::{client_ip, seats::seat_script, validate_player, Session};
@@ -53,7 +54,10 @@ for _, j in ipairs(session.joiners) do
     break
   end
 end
-if not existing then
+if existing then
+  -- A fresh stamp, so an earlier join's arrival check no longer applies.
+  existing.joined_at_ms = tonumber(ARGV[2])
+else
   local current = 1 + #session.joiners
   if current >= session.player_count then
     return cjson.encode({result = 'session_full', capacity = session.player_count})
@@ -124,6 +128,15 @@ pub async fn join(
             return Err(AppError::SessionFull { capacity })
         }
     };
+
+    // Their place is held from this moment, before they have a connection. Free it
+    // again if one never arrives, or it would block Start for everyone.
+    spawn_arrival_check(
+        state.clone(),
+        body.session_code.clone(),
+        body.player_id.clone(),
+        joined_at_ms,
+    );
 
     let current_player_count = session.current_player_count();
     let joiners: Vec<JoinedPeer> = session

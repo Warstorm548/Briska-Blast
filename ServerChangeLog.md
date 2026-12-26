@@ -19,6 +19,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - **`seats_changed { seats, seats_rev }`** — the full slot map after every join, leave and
   move. Also on `identified` and `GET /session/{code}`. The revision only goes up, so a
   game can ignore a map that arrives late.
+- **10-second arrival check.** A player who joins but never connects loses the slot after
+  10 seconds, instead of holding it and blocking Start.
 - **Last holder.** An empty slot remembers who held it last, and they get it back if it is
   still free when they return. Filling the slot in any way erases that.
 - `start_signaling` carries `seat_order`: the slots as locked at Start, `""` for an empty
@@ -26,7 +28,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Changed
 
-- **Lobby exits have one rule and no timers.** Leaving and losing connection both free the
+- **Leaving a lobby has one rule and no timers.** Leaving and losing connection both free the
   slot at once. A dropped player used to keep a place forever, which blocked Start.
 - **When the host leaves or drops, the lowest slot becomes host.** The lobby used to close.
   It now closes when the last connected player goes.

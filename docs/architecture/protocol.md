@@ -79,6 +79,7 @@ Lobby lifecycle frames (server → client): `PeerJoined { player_id, username }`
 
 - A joiner gets the slot they last held if it is still free, otherwise the lowest free one. `last_seats` on the session holds that note; filling a slot by any route erases it.
 - **There are no grace timers in a lobby.** A `Leave` and a dropped socket are the same thing (`leave_lobby` in `session_ops.rs`): the player is removed and the slot freed. A client that dropped is answered `4403` when it re-dials, and rejoins with `POST /join`.
+- **The one exception is a player who never arrives.** `/join` holds a slot before the player has a socket, so if they have not identified within 10 seconds (`ARRIVAL_GRACE_SECS`) the slot is freed. The client gives up on the same deadline and shows "Connection failed" itself, since there is no socket to tell it over.
 - `seats_rev` goes up with every write of `seats` and travels with every copy. Clients ignore a map with a lower revision than the one they hold.
 - If the departing player was host, the connected player in the lowest slot is promoted. If nobody else is connected the session ends.
 - `/start` freezes the slots into `seat_order` (index 0 = P1, `""` for an empty slot), sent on `StartSignaling` and to rejoiners on `Identified`.

@@ -97,6 +97,11 @@ public partial class MatchFlow : Node
     {
         if (State == MatchFlowState.InLobby)
         {
+            if (_lobbyConnectDeadlineMsec != 0 && Time.GetTicksMsec() >= _lobbyConnectDeadlineMsec)
+            {
+                FailFlow(LobbyConnectFailedMessage);
+                return;
+            }
             MaybePollLobby();
             return;
         }
