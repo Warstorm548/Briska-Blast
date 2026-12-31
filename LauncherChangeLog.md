@@ -5,6 +5,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.24.1] — 2026-12-30
+
+**The Linux launcher installs and runs on Ubuntu 24.04 again.**
+
+### Fixed
+
+- The 0.24.0 Linux builds (.deb, AppImage and tar.gz) needed glibc 2.43, which
+  only Ubuntu 26.04 or newer has, so on Ubuntu 24.04 the .deb would not install
+  and the launcher would not start. Linux builds now need glibc 2.39, so they work
+  on Ubuntu 24.04 or newer, the same as the game. Windows and macOS builds are
+  unchanged.
+
+---
+
 ## [0.24.0] — 2026-12-23
 
 **If the game crashes, its log file now says so.**
